@@ -123,8 +123,23 @@ def check_action(path):
         raise ValueError(f"input expression in {path.name} run block; pass inputs through env")
 
 
+def _is_public_layout():
+    return (ROOT / "skills" / "tarebeam" / "SKILL.md").is_file() and not (ROOT / "SKILL.md").is_file()
+
+
+def _expected_files():
+    if not _is_public_layout():
+        return FILES
+    return (
+        *(name for name in FILES if name != "SKILL.md"),
+        *(f"skills/tarebeam/{rel}" for rel in SKILL_FILES),
+    )
+
+
 def check():
-    for name in FILES:
+    public = _is_public_layout()
+    expected = _expected_files()
+    for name in expected:
         path = ROOT / name
         if not path.is_file() or path.is_symlink() or path.resolve() != path or "private" in path.relative_to(ROOT).parts:
             raise ValueError(f"unsafe or missing public file: {name}")
@@ -133,7 +148,7 @@ def check():
         if path.suffix == ".svg":
             check_svg(path)
         if path.suffix == ".md":
-            check_links(path, FILES)
+            check_links(path, expected)
     check_action(ROOT / "action.yml")
     skill_set = set(SKILL_FILES)
     if not skill_set <= set(FILES):
@@ -141,7 +156,9 @@ def check():
     for rel in SKILL_FILES:
         if Path(rel).name in FORBIDDEN_SKILL_ENTRIES or rel.startswith(("examples/observers/", "templates/")):
             raise ValueError(f"forbidden file in isolated skill bundle: {rel}")
-    check_links(ROOT / "SKILL.md", SKILL_FILES)
+    skill_md = ROOT / "skills" / "tarebeam" / "SKILL.md" if public else ROOT / "SKILL.md"
+    allowed = tuple(f"skills/tarebeam/{rel}" for rel in SKILL_FILES) if public else SKILL_FILES
+    check_links(skill_md, allowed)
 
 
 def archive(path):
@@ -176,7 +193,7 @@ def main():
             for name in ("banner.svg", "icon.svg", "logo.svg", "workflow.svg"):
                 check_svg(ROOT / "assets" / name)
         elif args.keys_only:
-            targets = list(FILES)
+            targets = list(_expected_files())
             if (ROOT / "private/PUBLISHING.md").is_file():
                 targets.append("private/PUBLISHING.md")
             for name in targets:
