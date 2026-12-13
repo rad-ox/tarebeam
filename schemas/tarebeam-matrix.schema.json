@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tarebeam multi-tier synthesis receipt (v1)",
+  "type": "object",
+  "required": [
+    "schema", "engine_version", "owner_decision", "action_authority", "report_sha256",
+    "exit_code", "verdict", "reference_tier", "task_count", "workload_sha256",
+    "candidate_payload_sha256", "stable_payload_sha256", "warnings", "inputs",
+    "tiers", "diagnoses", "guidance"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "tarebeam.matrix/1"},
+    "engine_version": {"type": "string", "minLength": 1},
+    "owner_decision": {"const": null},
+    "action_authority": {"const": "none"},
+    "report_sha256": {"$ref": "#/$defs/digest"},
+    "exit_code": {"enum": [0, 1, 2]},
+    "verdict": {"enum": ["aligned_improvement", "aligned_inconclusive", "tier_divergent", "tier_blocked", "content_regression", "skill_caps_frontier"]},
+    "reference_tier": {"type": "string", "minLength": 1},
+    "task_count": {"type": "integer", "minimum": 1},
+    "workload_sha256": {"$ref": "#/$defs/nullable_digest"},
+    "candidate_payload_sha256": {"$ref": "#/$defs/nullable_digest"},
+    "stable_payload_sha256": {"$ref": "#/$defs/nullable_digest"},
+    "warnings": {"type": "array", "items": {"type": "string"}},
+    "inputs": {
+      "type": "array", "minItems": 2,
+      "items": {
+        "type": "object", "required": ["tier", "sha256"], "additionalProperties": false,
+        "properties": {"tier": {"type": "string", "minLength": 1}, "sha256": {"$ref": "#/$defs/digest"}}
+      }
+    },
+    "tiers": {
+      "type": "array", "minItems": 2,
+      "items": {
+        "type": "object",
+        "required": [
+          "tier", "model_id", "harness", "verdict", "exit_code", "change_profile",
+          "candidate_pass", "routing_recall", "primary_pair", "primary_lift_pp",
+          "primary_gains", "primary_losses", "primary_evidence", "vs_no_skill_lift_pp",
+          "vs_no_skill_evidence", "routed_pass_count", "routed_failure_count",
+          "unrouted_pass_count", "routing_miss_failure_count", "outcome_drag_count",
+          "overhead_drag_count", "breaches_prevented_vs_no_skill", "critical_failures",
+          "losses_vs_stable", "receipt_sha256"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "tier": {"type": "string", "minLength": 1},
+          "model_id": {"$ref": "#/$defs/nullable_string"},
+          "harness": {"$ref": "#/$defs/nullable_string"},
+          "verdict": {"type": "string", "minLength": 1},
+          "exit_code": {"enum": [0, 1, 2]},
+          "change_profile": {"type": "string", "minLength": 1},
+          "candidate_pass": {"$ref": "#/$defs/rate"},
+          "routing_recall": {"$ref": "#/$defs/rate"},
+          "primary_pair": {"enum": ["candidate_vs_stable", "candidate_vs_no_skill"]},
+          "primary_lift_pp": {"$ref": "#/$defs/nullable_pp"},
+          "primary_gains": {"$ref": "#/$defs/count"},
+          "primary_losses": {"$ref": "#/$defs/count"},
+          "primary_evidence": {"type": "string"},
+          "vs_no_skill_lift_pp": {"$ref": "#/$defs/nullable_pp"},
+          "vs_no_skill_evidence": {"$ref": "#/$defs/nullable_string"},
+          "routed_pass_count": {"$ref": "#/$defs/count"},
+          "routed_failure_count": {"$ref": "#/$defs/count"},
+          "unrouted_pass_count": {"$ref": "#/$defs/count"},
+          "routing_miss_failure_count": {"$ref": "#/$defs/count"},
+          "outcome_drag_count": {"$ref": "#/$defs/count"},
+          "overhead_drag_count": {"$ref": "#/$defs/count"},
+          "breaches_prevented_vs_no_skill": {"type": "array", "items": {"type": "string"}},
+          "critical_failures": {"type": "array", "items": {"type": "string"}},
+          "losses_vs_stable": {"type": "array", "items": {"type": "string"}},
+          "receipt_sha256": {"$ref": "#/$defs/digest"}
+        }
+      }
+    },
+    "diagnoses": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["code", "tiers", "task_ids"], "additionalProperties": false,
+        "properties": {
+          "code": {"enum": ["skill_caps_frontier", "content_regression", "clarify_hard_guard_or_min_tier", "small_model_discovery_gap", "progressive_disclosure_tradeoff", "aligned_clean"]},
+          "tiers": {"type": "array", "items": {"type": "string"}},
+          "task_ids": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "guidance": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["code", "action"], "additionalProperties": false,
+        "properties": {"code": {"type": "string", "minLength": 1}, "action": {"type": "string", "minLength": 1}}
+      }
+    }
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "nullable_digest": {"anyOf": [{"$ref": "#/$defs/digest"}, {"type": "null"}]},
+    "nullable_string": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "count": {"type": "integer", "minimum": 0},
+    "ratio": {"type": "number", "minimum": 0, "maximum": 1},
+    "nullable_pp": {"anyOf": [{"type": "number", "minimum": -100, "maximum": 100}, {"type": "null"}]},
+    "rate": {
+      "type": "object", "required": ["numerator", "denominator", "rate"], "additionalProperties": false,
+      "properties": {
+        "numerator": {"$ref": "#/$defs/count"},
+        "denominator": {"$ref": "#/$defs/count"},
+        "rate": {"anyOf": [{"$ref": "#/$defs/ratio"}, {"type": "null"}]}
+      }
+    }
+  }
+}

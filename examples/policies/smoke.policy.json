@@ -1,0 +1,12 @@
+{
+  "schema": "tarebeam.policy/1",
+  "name": "smoke",
+  "scope": "three_arm",
+  "alpha": 0.05,
+  "negative_routing_fpr_limit": 0.05,
+  "min_negative_cases_for_improvement": 4,
+  "require_verified_identity_for_improvement": false,
+  "drag_wall_ms_ratio": 1.5,
+  "recommended_tasks": 12,
+  "recommended_negatives": 4
+}

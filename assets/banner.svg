@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" role="img" aria-labelledby="title description">
+  <title id="title">Tarebeam — paired Agent Skill evidence</title>
+  <desc id="description">An Observatory Deck panel with three experiment arms and a separate authority gate.</desc>
+  <defs>
+    <pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#758992" opacity=".32"/>
+    </pattern>
+    <linearGradient id="deck" x2="100%" y2="100%">
+      <stop stop-color="#232e35"/><stop offset="1" stop-color="#12161a"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="1198" height="398" rx="14" fill="url(#deck)" stroke="#38454f" stroke-width="2"/>
+  <path d="M37 62H1163M37 346H1163M542 82V328" fill="none" stroke="#45565d"/>
+  <g font-family="monospace" font-size="16" letter-spacing="2">
+    <circle cx="45" cy="36" r="4" fill="#5be0bf"/>
+    <text x="60" y="42" fill="#7dd3fc">RAD-OX / OBSERVATORY DECK</text>
+    <text x="1163" y="42" text-anchor="end" fill="#b9c9cf">P0 · META-ASSURANCE / V0.4.1</text>
+    <text x="44" y="295" fill="#5be0bf">THREE ARMS · ONE TASK SET</text>
+    <text x="44" y="376" fill="#b9c9cf">STDLIB · OFFLINE · NO ACTION AUTHORITY</text>
+  </g>
+  <g font-family="system-ui, sans-serif">
+    <text x="37" y="163" fill="#f3f5ef" font-size="77" font-weight="650" letter-spacing="-4">Tarebeam</text>
+    <text x="44" y="211" fill="#d3dce0" font-size="23">Measure what the skill adds.</text>
+    <text x="44" y="244" fill="#d3dce0" font-size="23">Keep authority out of the score.</text>
+  </g>
+  <rect x="564" y="84" width="599" height="245" fill="url(#grid)"/>
+  <g font-family="monospace" font-size="15" fill="#d3dce0">
+    <text x="586" y="144">NO SKILL</text><text x="586" y="205">STABLE</text><text x="586" y="266">CANDIDATE</text>
+    <path d="M710 139H852L890 119H1046M710 200H808L862 180H1046M710 261H777L845 241H1046" fill="none" stroke="#5be0bf" stroke-width="3"/>
+    <path d="M1056 104V283" fill="none" stroke="#f9bc68" stroke-dasharray="4 5"/>
+    <text x="1056" y="312" text-anchor="middle" fill="#f9bc68">AUTHORITY GATE</text>
+  </g>
+</svg>

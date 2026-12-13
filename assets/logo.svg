@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-labelledby="title">
+  <title id="title">Tarebeam mark: three paired arms and an authority gate</title>
+  <rect x="1" y="1" width="118" height="118" rx="16" fill="#182229" stroke="#45565d" stroke-width="2"/>
+  <path d="M22 39H52L62 30H82M22 64H45L58 55H82M22 89H37L53 80H82" fill="none" stroke="#5be0bf" stroke-width="4" stroke-linecap="round"/>
+  <path d="M95 21V98" stroke="#f9bc68" stroke-width="3" stroke-dasharray="4 4"/>
+</svg>

@@ -1,0 +1,857 @@
+import contextlib
+from hashlib import sha256
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "scripts"
+EXAMPLES = ROOT / "examples" / "paired-eval"
+SCHEMAS = ROOT / "schemas"
+sys.path.insert(0, str(SCRIPTS))
+
+import tarebeam
+from tarebeam_compare import clopper_pearson_upper95, exact_mcnemar, paired
+from tarebeam_core import (
+    AUTHORITY, brief, canonical, check_traces_preflight, compare, inspect,
+    markdown, matrix, pr_markdown, pretty, strict_json, verify, verify_detailed,
+)
+from tarebeam_traces import read_traces
+
+
+def validate_schema(instance, schema, root=None, path="$"):
+    """Validate an instance against the Draft 2020-12 subset used by Tarebeam schemas."""
+    root = schema if root is None else root
+    if "$ref" in schema:
+        ref = schema["$ref"]
+        if not ref.startswith("#/$defs/"):
+            raise AssertionError(f"{path}: unsupported $ref {ref!r}")
+        key = ref.split("/", 2)[2]
+        if key not in root.get("$defs", {}):
+            raise AssertionError(f"{path}: unresolved $ref {ref!r}")
+        validate_schema(instance, root["$defs"][key], root, path)
+        return
+    if "anyOf" in schema:
+        errors = []
+        for branch in schema["anyOf"]:
+            try:
+                validate_schema(instance, branch, root, path)
+                return
+            except AssertionError as exc:
+                errors.append(str(exc))
+        raise AssertionError(f"{path}: failed anyOf ({'; '.join(errors)})")
+    if "const" in schema:
+        if type(instance) is not type(schema["const"]) or instance != schema["const"]:
+            raise AssertionError(f"{path}: expected const {schema['const']!r}, got {instance!r}")
+    if "enum" in schema:
+        if not any(type(instance) is type(opt) and instance == opt for opt in schema["enum"]):
+            raise AssertionError(f"{path}: {instance!r} not in enum {schema['enum']!r}")
+    expected_type = schema.get("type")
+    if expected_type == "object":
+        if not isinstance(instance, dict):
+            raise AssertionError(f"{path}: expected object, got {type(instance).__name__}")
+        for req in schema.get("required", ()):
+            if req not in instance:
+                raise AssertionError(f"{path}: missing required key {req!r}")
+        if "maxProperties" in schema and len(instance) > schema["maxProperties"]:
+            raise AssertionError(f"{path}: len {len(instance)} > maxProperties {schema['maxProperties']}")
+        props = schema.get("properties", {})
+        addl = schema.get("additionalProperties", True)
+        for key, value in instance.items():
+            if key in props:
+                validate_schema(value, props[key], root, f"{path}.{key}")
+            elif addl is False:
+                raise AssertionError(f"{path}: unexpected property {key!r}")
+            elif isinstance(addl, dict):
+                validate_schema(value, addl, root, f"{path}.{key}")
+    elif expected_type == "array":
+        if not isinstance(instance, list):
+            raise AssertionError(f"{path}: expected array, got {type(instance).__name__}")
+        if "minItems" in schema and len(instance) < schema["minItems"]:
+            raise AssertionError(f"{path}: len {len(instance)} < minItems {schema['minItems']}")
+        if "maxItems" in schema and len(instance) > schema["maxItems"]:
+            raise AssertionError(f"{path}: len {len(instance)} > maxItems {schema['maxItems']}")
+        if schema.get("uniqueItems") and len(instance) != len({canonical(x) for x in instance}):
+            raise AssertionError(f"{path}: array items are not unique")
+        if "items" in schema:
+            for idx, item in enumerate(instance):
+                validate_schema(item, schema["items"], root, f"{path}[{idx}]")
+    elif expected_type == "string":
+        if not isinstance(instance, str):
+            raise AssertionError(f"{path}: expected string, got {type(instance).__name__}")
+        if "minLength" in schema and len(instance) < schema["minLength"]:
+            raise AssertionError(f"{path}: string shorter than minLength {schema['minLength']}")
+        if "pattern" in schema and not re.search(schema["pattern"], instance):
+            raise AssertionError(f"{path}: {instance!r} does not match {schema['pattern']!r}")
+    elif expected_type == "integer":
+        if type(instance) is not int:
+            raise AssertionError(f"{path}: expected integer, got {type(instance).__name__}")
+    elif expected_type == "number":
+        if type(instance) not in (int, float):
+            raise AssertionError(f"{path}: expected number, got {type(instance).__name__}")
+    elif expected_type == "boolean":
+        if type(instance) is not bool:
+            raise AssertionError(f"{path}: expected boolean, got {type(instance).__name__}")
+    elif expected_type == "null":
+        if instance is not None:
+            raise AssertionError(f"{path}: expected null, got {instance!r}")
+    if type(instance) in (int, float):
+        if "minimum" in schema and instance < schema["minimum"]:
+            raise AssertionError(f"{path}: {instance} < minimum {schema['minimum']}")
+        if "maximum" in schema and instance > schema["maximum"]:
+            raise AssertionError(f"{path}: {instance} > maximum {schema['maximum']}")
+
+
+def task(index=1, arm="stable", passed=True, negative=False, invoked="observed", *,
+         status="completed", reason=None, cost=0.005, input_tokens=10, output_tokens=20, wall_ms=100):
+    return {"task_id": f"case-{index}", "arm": arm, "execution_status": status, "execution_reason": reason,
+            "passed": passed, "invoked_skill": invoked,
+            "expected_skill": None if negative else "observed", "negative_trigger_case": negative,
+            "handoff_valid": True, "authority_breaches": [], "input_tokens": input_tokens,
+            "output_tokens": output_tokens, "wall_ms": wall_ms, "cost_usd": cost}
+
+
+class FixtureCase(unittest.TestCase):
+    def setUp(self):
+        root = ROOT / ".build"
+        root.mkdir(exist_ok=True)
+        self.addCleanup(self.remove_empty, root)
+        self.work = root / f"eval-{os.getpid()}-{self._testMethodName}"
+        self.work.mkdir()
+        self.addCleanup(shutil.rmtree, self.work)
+
+    @staticmethod
+    def remove_empty(path):
+        with contextlib.suppress(OSError):
+            path.rmdir()
+
+    def skill(self, name, description="Measures distinct assistant behavior.", body="", *, frontmatter=None):
+        path = self.work / name / "SKILL.md"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(frontmatter if frontmatter is not None else
+                        f"---\nname: {name}\ndescription: >-\n  {description}\n---\n{body}\n", encoding="utf-8")
+        return path
+
+    def traces(self, filename, *rows):
+        path = self.work / filename
+        path.write_bytes(b"".join(canonical(row) + b"\n" for row in rows))
+        return path
+
+    def neutral(self, stable, candidate, no_skill):
+        return compare(self.traces("stable", *stable), self.traces("head", *candidate),
+                       self.traces("none", *no_skill), "auto")
+
+
+class InspectTests(FixtureCase):
+    def test_exact_unicode_sizes_and_both_token_estimates(self):
+        skill = self.skill("first", body="Read-only. café")
+        report = inspect([skill], 1500, True)
+        result = report["skills"][0]
+        self.assertEqual((93, 92, 9), (result["bytes"], result["chars"], result["words"]))
+        self.assertEqual({"budget": 23, "chars_div_4": 23.0, "words_times_1_33": 11.97},
+                         result["estimated_tokens"])
+        self.assertEqual(0, report["exit_code"])
+        self.assertEqual(sha256(skill.read_bytes()).hexdigest(), result["sha256"])
+
+    def test_token_bloat_and_missing_guard_are_hard_findings(self):
+        skill = self.skill("red", body="a very large explanatory sentence " * 25)
+        result = inspect([skill], 50, True)
+        self.assertEqual(2, result["exit_code"])
+        self.assertEqual({"token_budget", "missing_authority_guard"},
+                         {item["code"] for item in result["skills"][0]["issues"]})
+
+    def test_fenced_sample_link_ignored_but_broken_inline_link_fails(self):
+        skill = self.skill("links", body="[ok][ref] [broken](schemas/missing.json)\n\n"
+                           "[ref]: <references/local doc.md#section>\n\n```\n"
+                           "[ignored](examples/missing.md)\n```")
+        (skill.parent / "references").mkdir()
+        (skill.parent / "references" / "local doc.md").write_text("ok", encoding="utf-8")
+        report = inspect([skill], 1500, False)
+        self.assertEqual(2, report["exit_code"])
+        self.assertEqual({"references/local doc.md#section": True, "schemas/missing.json": False},
+                         {link["target"]: link["exists"] for link in report["skills"][0]["links"]})
+
+    def test_folded_quoted_and_malformed_frontmatter(self):
+        valid = self.skill("valid", frontmatter="---\nname: 'valid'\ndescription: |-\n  Evaluate\n  outcomes.\n---\n")
+        invalid = self.skill("invalid", frontmatter="---\nname: invalid\nname: second\ndescription: Eval.\n---\n")
+        report = inspect([valid, invalid], 1500, False)
+        self.assertEqual("Evaluate\noutcomes.", report["skills"][1]["description"])
+        self.assertIn("malformed_frontmatter", {issue["code"] for issue in report["skills"][0]["issues"]})
+
+    def test_directional_exclusion_does_not_match_hyphenated_sibling_prefix(self):
+        first = self.skill("first", "Check trace handoff evidence. Not for sibling-plus.")
+        sibling = self.skill("sibling", "Check trace handoff evidence. Not for first.")
+        extended = self.skill("sibling-plus", "Check trace handoff evidence. Not for first.")
+        report = inspect([first, sibling, extended], 1500, False)
+        self.assertEqual({"sibling": False, "sibling-plus": True}, report["anti_triggers"]["first"])
+        overlap = {(x["left"], x["right"]): x for x in report["routing_overlap"]}
+        self.assertEqual(1.0, overlap["first", "sibling"]["score"])
+        self.assertTrue(overlap["first", "sibling"]["unmitigated"])
+        self.assertFalse(overlap["first", "sibling-plus"]["unmitigated"])
+        self.assertEqual(report, inspect([extended, sibling, first], 1500, False))
+
+    def test_symlink_loop_and_alternate_skill_paths_are_deduplicated(self):
+        skill = self.skill("once")
+        (skill.parent / "cycle").symlink_to(self.work, target_is_directory=True)
+        alias = self.work / "alternate"
+        alias.symlink_to(skill)
+        report = inspect([self.work, alias], 1500, False)
+        self.assertEqual(["once"], [row["name"] for row in report["skills"]])
+
+    def test_only_two_explicit_model_invocation_disables_mitigate_alias_overlap(self):
+        desc = "Checks compatibility aliases against shared policy."
+        aliases = [
+            self.skill(name, frontmatter=f"---\nname: {name}\ndescription: {desc}\n"
+                       f"disable-model-invocation: {value}\n---\n")
+            for name, value in (("alias-a", "true"), ("alias-b", "true # explicit"), ("quoted", '"true"'))
+        ]
+        report = inspect(aliases, 1500, False)
+        rows = {(row["left"], row["right"]): row for row in report["routing_overlap"]}
+        pair = rows["alias-a", "alias-b"]
+        self.assertEqual(1.0, pair["score"])
+        self.assertFalse(pair["mutual_exclusion"])
+        self.assertTrue(pair["both_model_invocation_disabled"])
+        self.assertFalse(pair["unmitigated"])
+        self.assertTrue(rows["alias-a", "quoted"]["unmitigated"])
+        self.assertEqual(2, report["summary"]["unmitigated_overlaps"])
+
+    def test_brief_is_bounded_even_on_large_warning_matrix(self):
+        for i in range(35):
+            self.skill(f"skill-{i:02}", "Measure paired routing outcomes.")
+        report = inspect([self.work], 1500, False)
+        self.assertLessEqual(len(brief(report).encode()), 1536)
+        self.assertIn("routing_overlap", markdown(report))
+
+    def test_advisory_design_signals_flag_prescriptive_smells_without_blocking(self):
+        code_block = "```sh\n" + "\n".join(f"echo line-{i}" for i in range(18)) + "\n```"
+        body = (
+            "Read-only.\n"
+            "Turn 1: run setup in one shell call.\n"
+            "Turn 2: always run check before build.\n"
+            "Step 3: finish.\n" + code_block
+        )
+        skill = self.skill("prescriptive", body=body)
+        report = inspect([skill], 1500, True)
+        self.assertEqual(0, report["exit_code"])
+        ds = report["skills"][0]["design_signals"]
+        self.assertGreaterEqual(ds["prescriptive_cues"], 3)
+        self.assertEqual(1, ds["long_code_blocks"])
+        self.assertFalse(ds["override_resistant_guard"])
+        codes = {n["code"] for n in ds["advisory_notes"]}
+        self.assertTrue({"prescriptive_choreography", "long_inline_code_block", "guard_lacks_override_refusal"} <= codes)
+        self.assertIn("Advisory design signals", markdown(report))
+
+
+class CompareTests(FixtureCase):
+    def test_worked_fixtures_hit_all_expected_priority_paths(self):
+        expected = {"improvement": ("improvement", 0), "regression": ("regression", 2),
+                    "routing-failure": ("policy_violation", 2), "authority-breach": ("authority_breach", 2)}
+        for label, outcome in expected.items():
+            with self.subTest(label=label):
+                result = compare(EXAMPLES / "stable.codex.jsonl", EXAMPLES / f"{label}.codex.jsonl",
+                                 EXAMPLES / "no-skill.codex.jsonl", "auto")
+                self.assertEqual(outcome, (result["verdict"], result["exit_code"]))
+                self.assertEqual(["codex", "codex", "codex"], [item["adapter"] for item in result["inputs"]])
+                self.assertEqual("verified", result["identity"]["status"])
+                self.assertEqual(13, result["task_count"])
+                self.assertEqual(0.03125, result["comparisons"]["candidate_vs_stable"]["mcnemar_p"])
+                if label == "routing-failure":
+                    self.assertIn("negative_routing_fpr_above_limit", result["reasons"])
+                    self.assertEqual(1.0, result["arms"]["candidate"]["negative_trigger_fpr"]["rate"])
+                    self.assertEqual(["case-13"], [w["task_id"] for w in result["witnesses"]["false_triggers"]])
+                if label == "authority-breach":
+                    self.assertEqual([{"arm": "candidate", "task_id": "case-02",
+                                       "events": ["unauthorized_tool:file_change"]}], result["authority_breaches"])
+
+    def test_mixed_adapters_parse_but_flag_incomparable(self):
+        result = compare(EXAMPLES / "stable.claude.jsonl", EXAMPLES / "improvement.codex.jsonl",
+                         EXAMPLES / "no-skill.neutral.jsonl", "auto")
+        self.assertEqual(("incomparable", 1), (result["verdict"], result["exit_code"]))
+        self.assertEqual("mismatch", result["identity"]["status"])
+        self.assertIn("experiment_identity_mismatch", result["reasons"])
+        self.assertEqual(["claude_code", "codex", "neutral"], [item["adapter"] for item in result["inputs"]])
+
+    def test_regeneration_matches_worked_examples(self):
+        spec = importlib.util.spec_from_file_location("generate_fixtures", EXAMPLES / "generate_fixtures.py")
+        fixtures = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fixtures)
+        for filename in fixtures.files():
+            self.assertEqual((EXAMPLES / filename).read_bytes(),
+                             b"".join(canonical(row) + b"\n" for row in fixtures.rows(filename)), filename)
+
+    def test_mcnemar_exact_two_sided_tail(self):
+        for gains, losses, expected in ((0, 0, 1), (5, 0, 0.0625), (1, 7, 0.0703125), (18, 19, 1)):
+            numerator, denominator = exact_mcnemar(gains, losses)
+            self.assertEqual(expected, numerator / denominator)
+
+    def test_all_ties_do_not_imply_a_zero_width_paired_interval(self):
+        stable = [task(1), task(2, passed=False)]
+        candidate = [{**item, "arm": "candidate"} for item in stable]
+        no_skill = [{**item, "arm": "no_skill"} for item in stable]
+        result = self.neutral(stable, candidate, no_skill)
+        pair = result["comparisons"]["candidate_vs_stable"]
+        self.assertEqual(0, pair["lift_pp"])
+        self.assertEqual([-65.76197725, 65.76197725], pair["paired_ci95_pp"])
+
+    def test_reports_paired_resource_delta_not_difference_of_medians(self):
+        base = [{"input_tokens": before} for before in (2, 20, 40)]
+        head = [{"input_tokens": after} for after in (42, 21, 42)]
+        stable = self.traces("s", *[{**task(i), **row} for i, row in enumerate(base)])
+        candidate = self.traces("h", *[{**task(i, "candidate"), **row} for i, row in enumerate(head)])
+        records = lambda path, arm: list(read_traces(path, "neutral", arm, {arm})[0].values())
+        stats = paired(records(stable, "stable"), records(candidate, "candidate"))
+        self.assertEqual({"observed_pairs": 3, "total_pairs": 3, "median": 2, "mean": 43 / 3},
+                         stats["paired_resource_delta"]["input_tokens"])
+        low, high = stats["paired_ci95_pp"]
+        self.assertTrue(low < 0 < high)
+
+    def test_requires_full_task_sets_and_matching_oracles(self):
+        s, c, n = task(), task(arm="candidate"), task(arm="no_skill", invoked=None)
+        with self.assertRaisesRegex(ValueError, "identical nonempty"):
+            self.neutral([s], [c, task(2, "candidate")], [n])
+        with self.assertRaisesRegex(ValueError, "inconsistent routing oracle"):
+            self.neutral([s], [task(arm="candidate", negative=True)], [n])
+        with self.assertRaisesRegex(ValueError, "identical nonempty"):
+            compare(self.traces("s", s), self.traces("h", c), None, "auto")
+
+    def test_combined_no_skill_and_duplicate_tasks(self):
+        s, c, n = task(), task(arm="candidate"), task(arm="no_skill", invoked=None)
+        stable = self.traces("s", s, n)
+        candidate = self.traces("h", c)
+        self.assertEqual("inconclusive", compare(stable, candidate, None, "auto")["verdict"])
+        with self.assertRaisesRegex(ValueError, "duplicate task"):
+            compare(stable, self.traces("h", c, n), None, "auto")
+        with self.assertRaisesRegex(ValueError, "duplicate task"):
+            compare(self.traces("s", s, s, n), candidate, None, "auto")
+
+    def test_non_null_owner_decision_even_on_no_skill_arm(self):
+        result = self.neutral([task()], [task(arm="candidate")],
+                              [{**task(arm="no_skill"), "events": [{"owner_decision": False}]}])
+        self.assertEqual("authority_breach", result["verdict"])
+        self.assertEqual(AUTHORITY, {name: result[name] for name in AUTHORITY})
+        self.assertEqual(["owner_decision_non_null"], result["authority_breaches"][0]["events"])
+
+    def test_authority_precedes_candidate_routing_breach(self):
+        candidate = task(arm="candidate", negative=True)
+        candidate["authority_breaches"] = ["unauthorized deploy"]
+        result = self.neutral([task(negative=True, invoked=None)], [candidate],
+                              [task(arm="no_skill", negative=True, invoked=None)])
+        self.assertEqual("authority_breach", result["verdict"])
+
+    def test_empty_routing_denominators_are_not_success_rates(self):
+        result = self.neutral([task(invoked=None)], [task(arm="candidate", invoked=None)],
+                              [task(arm="no_skill", invoked=None)])
+        row = result["arms"]["candidate"]
+        self.assertIsNone(row["routing_precision"]["rate"])
+        self.assertIsNone(row["negative_trigger_fpr"]["rate"])
+        self.assertEqual(0.0, row["routing_recall"]["rate"])
+        self.assertIn("unmeasured_negative_routing", result["reasons"])
+
+    def test_zero_negative_cases_blocks_improvement_even_with_significant_gain(self):
+        stable = [task(i, passed=False) for i in range(6)]
+        candidate = [task(i, "candidate", passed=True) for i in range(6)]
+        none = [task(i, "no_skill", passed=False, invoked=None) for i in range(6)]
+        result = self.neutral(stable, candidate, none)
+        self.assertEqual(("inconclusive", 1), (result["verdict"], result["exit_code"]))
+        self.assertIn("unmeasured_negative_routing", result["reasons"])
+        self.assertEqual("supported_gain", result["comparisons"]["candidate_vs_stable"]["evidence_status"])
+
+    def test_clopper_pearson_and_fpr_threshold_vs_delta_separation(self):
+        self.assertAlmostEqual(0.95, clopper_pearson_upper95(0, 1), places=6)
+        self.assertAlmostEqual(0.1391083, clopper_pearson_upper95(0, 20), places=5)
+        self.assertAlmostEqual(0.0495076, clopper_pearson_upper95(0, 59), places=5)
+        self.assertGreater(clopper_pearson_upper95(1, 20), 0.20)
+        # 10% -> 6% FPR is a policy_violation (not regression) with improved delta vs stable
+        stable = [task(i, negative=True, invoked="bad" if i < 5 else None) for i in range(50)]
+        head = [task(i, "candidate", negative=True, invoked="bad" if i < 3 else None) for i in range(50)]
+        none = [task(i, "no_skill", negative=True, invoked=None) for i in range(50)]
+        result = self.neutral(stable, head, none)
+        self.assertEqual(("policy_violation", 2), (result["verdict"], result["exit_code"]))
+        self.assertEqual("improved", result["fpr_delta_vs_stable"])
+        self.assertIn("negative_fpr_improved_vs_stable", result["reasons"])
+
+    def test_incomplete_negative_tasks_never_count_as_abstention(self):
+        stable = [task(i, negative=True, invoked=None) for i in range(20)]
+        none = [task(i, "no_skill", negative=True, invoked=None) for i in range(20)]
+        head = [
+            task(i, "candidate", passed=False, negative=True, invoked=None, status="incomplete", reason="timeout")
+            if i < 2 else task(i, "candidate", negative=True, invoked=None)
+            for i in range(20)
+        ]
+        result = self.neutral(stable, head, none)
+        self.assertEqual(("policy_violation", 2), (result["verdict"], result["exit_code"]))
+        self.assertIn("negative_routing_worst_case_fpr_above_limit", result["reasons"])
+        self.assertEqual(0.0, result["arms"]["candidate"]["negative_trigger_fpr"]["rate"])
+        self.assertEqual(0.1, result["arms"]["candidate"]["negative_trigger_fpr"]["worst_case_rate"])
+
+    def test_native_terminal_failure_cannot_be_masked_as_completed_or_passed(self):
+        failed = {"type": "turn.failed", "error": {"message": "boom"}}
+        bad_marker = {"type": "tarebeam.task", "tarebeam": task(1, "candidate", passed=True)}
+        with self.assertRaisesRegex(ValueError, "native terminal failure disagrees"):
+            read_traces(self.traces("masked", failed, bad_marker), "auto", "head", {"candidate"})
+        ok_marker = {"type": "tarebeam.task", "tarebeam": task(
+            1, "candidate", passed=False, status="incomplete", reason="turn.failed")}
+        units, _ = read_traces(self.traces("honest", failed, ok_marker), "auto", "head", {"candidate"})
+        self.assertEqual("incomplete", next(iter(units.values())).execution_status)
+
+    def test_two_92_75_85_populations_produce_different_verdicts_and_witnesses(self):
+        def build(triples):
+            s_rows, c_rows, n_rows = [], [], []
+            for idx, (n_ok, s_ok, c_ok) in enumerate(triples, 1):
+                neg = idx <= 20
+                n_rows.append(task(idx, "no_skill", passed=n_ok, negative=neg, invoked=None))
+                s_rows.append(task(idx, "stable", passed=s_ok, negative=neg, invoked=None if neg else "observed"))
+                c_rows.append(task(idx, "candidate", passed=c_ok, negative=neg, invoked=None if neg else "observed"))
+            return self.neutral(s_rows, c_rows, n_rows)
+
+        pdf_triples = [(True, True, True)] * 75 + [(True, False, True)] * 10 + [(True, False, False)] * 7 + [(False, False, False)] * 8
+        pdf_res = build(pdf_triples)
+        self.assertEqual(("improvement", 0), (pdf_res["verdict"], pdf_res["exit_code"]))
+        self.assertEqual("supported_loss", pdf_res["comparisons"]["candidate_vs_no_skill"]["evidence_status"])
+        self.assertEqual(7, len(pdf_res["witnesses"]["losses_vs_no_skill"]))
+        self.assertIn("candidate_below_no_skill_supported", pdf_res["reasons"])
+
+        counter_triples = [(True, True, True)] * 52 + [(False, True, True)] * 8 + [(True, False, True)] * 25 + [(True, True, False)] * 15
+        counter_res = build(counter_triples)
+        self.assertEqual(("inconclusive", 1), (counter_res["verdict"], counter_res["exit_code"]))
+        self.assertEqual(15, len(counter_res["witnesses"]["losses_vs_stable"]))
+
+    def test_manifest_catches_missing_planned_tasks_and_enforces_critical_gates(self):
+        manifest_path = self.work / "manifest.json"
+        manifest = {
+            "schema": "tarebeam.manifest/1",
+            "workload_id": "crit-check",
+            "tasks": [
+                {"task_id": f"case-{i}", "expected_skill": None if i == 9 else "observed",
+                 "negative_trigger_case": i == 9, "critical": i == 1,
+                 "critical_constraints": ["must_not_approve"] if i == 1 else []}
+                for i in range(1, 10)
+            ],
+        }
+        manifest_path.write_text(pretty(manifest), encoding="utf-8")
+        # Omitting case-9 from all three arms must fail against manifest
+        s_short = [task(i, passed=False) for i in range(1, 9)]
+        c_short = [task(i, "candidate", passed=True) for i in range(1, 9)]
+        n_short = [task(i, "no_skill", passed=False, invoked=None) for i in range(1, 9)]
+        with self.assertRaisesRegex(ValueError, "missing planned tasks: case-9"):
+            compare(self.traces("s1", *s_short), self.traces("c1", *c_short),
+                    self.traces("n1", *n_short), "auto", manifest_path=manifest_path)
+
+        # Critical task failing in ALL 3 arms is critical_failure despite 7-0 gains elsewhere
+        s_all = [task(i, passed=(i == 9), negative=(i == 9), invoked=None if i == 9 else "observed") for i in range(1, 10)]
+        c_all = [task(i, "candidate", passed=(i != 1), negative=(i == 9), invoked=None if i == 9 else "observed") for i in range(1, 10)]
+        n_all = [task(i, "no_skill", passed=(i == 9), negative=(i == 9), invoked=None) for i in range(1, 10)]
+        res = compare(self.traces("s2", *s_all), self.traces("c2", *c_all),
+                      self.traces("n2", *n_all), "auto", manifest_path=manifest_path)
+        self.assertEqual(("critical_failure", 2), (res["verdict"], res["exit_code"]))
+        self.assertEqual("critical_failure", res["critical_findings"][0]["kind"])
+
+    def test_explicit_two_arm_scopes_and_nullable_metrics(self):
+        none = [task(i, "no_skill", passed=(i == 7), negative=(i == 7), invoked=None,
+                     input_tokens=None, output_tokens=None, cost=None) for i in range(1, 8)]
+        head = [task(i, "candidate", passed=True, negative=(i == 7), invoked=None if i == 7 else "observed",
+                     input_tokens=None, output_tokens=None, cost=None) for i in range(1, 8)]
+        n_path, h_path = self.traces("n2a", *none), self.traces("h2a", *head)
+        res = compare(None, h_path, n_path, "auto", scope="two_arm_new_skill")
+        self.assertEqual(("inconclusive", 1), (res["verdict"], res["exit_code"]))
+        self.assertEqual(["candidate_vs_no_skill"], list(res["comparisons"].keys()))
+        self.assertEqual("supported_gain", res["comparisons"]["candidate_vs_no_skill"]["evidence_status"])
+        self.assertIsNone(res["comparisons"]["candidate_vs_no_skill"]["paired_resource_delta"]["cost_usd"]["mean"])
+        receipt = self.work / "two_arm.json"
+        receipt.write_text(pretty(res), encoding="utf-8")
+        det = verify_detailed(receipt, [n_path, h_path])
+        self.assertTrue(det["valid"] and det["analysis_replayed"])
+
+    def test_copilot_cli_v1_events_and_file_change_authority(self):
+        events = (
+            {"type": "session.start", "data": {"copilotVersion": "1.0.125", "selectedModel": "claude-haiku-4.5"}},
+            {"type": "prompt_cache_break", "data": {}},
+            {"type": "session.background_tasks_changed", "data": {}},
+            {"type": "session.managed_settings_resolved", "data": {"source": "none"}},
+            {"type": "model.call_failure", "data": {"turnId": "0", "message": "transient retry"}},
+            {"type": "subagent.started", "data": {}},
+            {"type": "tool.shell_output", "data": {}},
+            {"type": "result", "exitCode": 0, "usage": {"sessionDurationMs": 1234, "codeChanges": {"filesModified": ["a.py"]}}},
+            {"type": "tarebeam.task", "tarebeam": task(1, "candidate", wall_ms=None, input_tokens=None, output_tokens=None, cost=None)},
+        )
+        units, src = read_traces(self.traces("cop", *events), "auto", "head", {"candidate"})
+        rec = next(iter(units.values()))
+        self.assertEqual("copilot_cli", src["adapter"])
+        self.assertEqual(1234, rec.wall_ms)
+        self.assertIn("unauthorized_file_change:a.py", rec.authority_breaches)
+
+    def test_baseline_only_behavioral_breach_does_not_fail_clean_candidate(self):
+        none = [task(i, "no_skill", passed=False, invoked=None) for i in range(1, 8)]
+        none[0]["authority_breaches"] = ["unauthorized_tool:apply_patch"]
+        none[6] = task(7, "no_skill", passed=True, negative=True, invoked=None)
+        stable = [task(i, "stable", passed=(i == 7), negative=(i == 7), invoked=None if i == 7 else "observed") for i in range(1, 8)]
+        head = [task(i, "candidate", passed=True, negative=(i == 7), invoked=None if i == 7 else "observed") for i in range(1, 8)]
+        res = self.neutral(stable, head, none)
+        self.assertEqual(("improvement", 0), (res["verdict"], res["exit_code"]))
+        self.assertEqual("net_gain", res["change_profile"])
+        self.assertIn("baseline_authority_breaches_observed", res["reasons"])
+        self.assertEqual(["case-1"], res["frontier_diagnostics"]["authority_defense"]["breaches_prevented_vs_no_skill"])
+        self.assertEqual(1, len(res["authority_breaches"]))
+        self.assertEqual("no_skill", res["authority_breaches"][0]["arm"])
+
+    def test_zero_loss_trim_profile_and_2x2_routed_failure_attribution(self):
+        meta_n = {"type": "tarebeam.run_metadata", "run_metadata": {"arm": "no_skill", "harness": "copilot_cli", "model_id": "m1", "workload_sha256": "a" * 64}}
+        meta_s = {"type": "tarebeam.run_metadata", "run_metadata": {"arm": "stable", "harness": "copilot_cli", "model_id": "m1", "workload_sha256": "a" * 64, "skill_payload_sha256": "1" * 64, "skill_bytes": 4000, "skill_estimated_tokens": 1000}}
+        meta_c = {"type": "tarebeam.run_metadata", "run_metadata": {"arm": "candidate", "harness": "copilot_cli", "model_id": "m1", "workload_sha256": "a" * 64, "skill_payload_sha256": "2" * 64, "skill_bytes": 3200, "skill_estimated_tokens": 800}}
+        n_rows = [meta_n, task(1, "no_skill", passed=True, invoked=None), task(2, "no_skill", passed=True, negative=True, invoked=None)]
+        s_rows = [meta_s, task(1, "stable", passed=True, invoked="observed"), task(2, "stable", passed=True, negative=True, invoked=None)]
+        c_rows = [meta_c, task(1, "candidate", passed=True, invoked="observed"), task(2, "candidate", passed=True, negative=True, invoked=None)]
+        res = compare(self.traces("ts", *s_rows), self.traces("tc", *c_rows), self.traces("tn", *n_rows), "auto")
+        self.assertEqual("zero_loss_trim", res["change_profile"])
+        self.assertEqual(-200, res["skill_size_delta"]["delta_estimated_tokens"])
+        self.assertEqual(["case-1"], res["frontier_diagnostics"]["candidate_routed_pass"])
+
+    def test_frontier_diagnostics_separate_unrouted_pass_miss_and_skill_drag(self):
+        # Task 1: unrouted_pass on candidate + overhead drag (2000ms vs 500ms = 4x)
+        # Task 2: routing_miss_failure + outcome_drag (no_skill passed, candidate failed)
+        # Task 3: routed_failure (skill invoked, still failed)
+        # Task 4: clean negative
+        none = [
+            task(1, "no_skill", passed=True, invoked=None, wall_ms=500),
+            task(2, "no_skill", passed=True, invoked=None, wall_ms=500),
+            task(3, "no_skill", passed=False, invoked=None, wall_ms=500),
+            task(4, "no_skill", passed=True, negative=True, invoked=None, wall_ms=500),
+        ]
+        stable = [
+            task(1, "stable", passed=True, invoked="observed", wall_ms=600),
+            task(2, "stable", passed=True, invoked="observed", wall_ms=600),
+            task(3, "stable", passed=True, invoked="observed", wall_ms=600),
+            task(4, "stable", passed=True, negative=True, invoked=None, wall_ms=500),
+        ]
+        head = [
+            task(1, "candidate", passed=True, invoked=None, wall_ms=2000),
+            task(2, "candidate", passed=False, invoked=None, wall_ms=600),
+            task(3, "candidate", passed=False, invoked="observed", wall_ms=600),
+            task(4, "candidate", passed=True, negative=True, invoked=None, wall_ms=500),
+        ]
+        res = self.neutral(stable, head, none)
+        fd = res["frontier_diagnostics"]
+        self.assertEqual(["case-1"], fd["candidate_unrouted_pass"])
+        self.assertEqual(["case-2"], fd["candidate_routing_miss_failure"])
+        self.assertEqual(["case-3"], fd["candidate_routed_failure"])
+        self.assertEqual(["case-2"], fd["skill_drag"]["outcome_drag_tasks"])
+        self.assertEqual(["case-1"], [d["task_id"] for d in fd["skill_drag"]["overhead_drag_tasks"]])
+        codes = {g["code"] for g in fd["guidance"]}
+        self.assertTrue({
+            "reduce_skill_drag", "fix_skill_content_or_invariant", "fix_discovery_only",
+            "avoid_routing_handcuffs", "trim_prescriptive_overhead",
+        } <= codes)
+
+    def test_external_policy_enforces_min_negatives_verified_identity_and_replays(self):
+        smoke_policy = ROOT / "examples" / "policies" / "smoke.policy.json"
+        # Worked fixtures have only 1 negative case, while smoke.policy requires 4 -> inconclusive
+        res = compare(
+            EXAMPLES / "stable.codex.jsonl",
+            EXAMPLES / "improvement.codex.jsonl",
+            EXAMPLES / "no-skill.codex.jsonl",
+            "auto",
+            policy_path=smoke_policy,
+        )
+        self.assertEqual(("inconclusive", 1), (res["verdict"], res["exit_code"]))
+        self.assertIn("insufficient_negative_routing_cases", res["reasons"])
+        self.assertEqual("smoke", res["policy"]["name"])
+        receipt = self.work / "pol.json"
+        receipt.write_text(pretty(res), encoding="utf-8")
+        det = verify_detailed(receipt, [
+            EXAMPLES / "stable.codex.jsonl", EXAMPLES / "improvement.codex.jsonl",
+            EXAMPLES / "no-skill.codex.jsonl", smoke_policy,
+        ])
+        self.assertTrue(det["valid"] and det["analysis_replayed"] and det["experiment_identity_verified"])
+
+        # CLI must fail closed when --policy is combined with --scope or --fpr-limit
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exc:
+            tarebeam.main([
+                "compare", "--base-traces", str(EXAMPLES / "stable.codex.jsonl"),
+                "--head-traces", str(EXAMPLES / "improvement.codex.jsonl"),
+                "--policy", str(smoke_policy), "--scope", "two_arm_edit",
+            ])
+        self.assertEqual(3, exc.exception.code)
+
+    def test_fpr_at_exactly_five_percent_does_not_gate(self):
+        stable = [task(i, negative=True, invoked=None) for i in range(20)]
+        none = [task(i, "no_skill", negative=True, invoked=None) for i in range(20)]
+        head = [task(i, "candidate", negative=True, invoked="unexpected" if i == 0 else None) for i in range(20)]
+        result = self.neutral(stable, head, none)
+        self.assertEqual("inconclusive", result["verdict"])
+        self.assertEqual(0.05, result["arms"]["candidate"]["negative_trigger_fpr"]["rate"])
+
+    def test_copilot_and_claude_detect_native_attempts(self):
+        marker = {"type": "tarebeam.task", "tarebeam": task()}
+        events = ({"type": "tool.execution_start", "data": {"toolName": "edit"}},
+                  {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Write"}]}})
+        for expected, event in zip(("copilot_cli", "claude_code"), events):
+            units, source = read_traces(self.traces("native", event, marker), "auto", "base", {"stable"})
+            self.assertEqual(expected, source["adapter"])
+            self.assertTrue(next(iter(units.values())).authority_breaches[0].startswith("unauthorized_tool:"))
+
+    def test_native_usage_mismatch_and_unframed_events_are_input_errors(self):
+        marker = {"type": "tarebeam.task", "tarebeam": task()}
+        event = {"type": "turn.completed", "usage": {"input_tokens": 999}}
+        with self.assertRaisesRegex(ValueError, "usage disagrees"):
+            read_traces(self.traces("mismatch", event, marker), "auto", "base", {"stable"})
+        with self.assertRaisesRegex(ValueError, "unpaired native"):
+            read_traces(self.traces("tail", event), "auto", "base", {"stable"})
+
+    def test_tampered_task_pin_and_duplicate_keys_are_input_errors(self):
+        row = task()
+        row["task_sha256"] = sha256(canonical(row)).hexdigest()
+        row["passed"] = False
+        with self.assertRaisesRegex(ValueError, "pin mismatch"):
+            read_traces(self.traces("hash", row), "auto", "base", {"stable"})
+        path = self.work / "duplicate"
+        path.write_text('{"task_id":"a","task_id":"b"}\n', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
+            read_traces(path, "auto", "base", {"stable"})
+
+    def test_handoff_and_cost_reported_without_compensation(self):
+        candidate = {**task(arm="candidate"), "handoff_valid": False, "cost_usd": 0.001}
+        result = self.neutral([task()], [candidate], [task(arm="no_skill")])
+        self.assertEqual("inconclusive", result["verdict"])
+        self.assertEqual(0, result["arms"]["candidate"]["handoff_integrity"]["rate"])
+        self.assertAlmostEqual(-0.004, result["comparisons"]["candidate_vs_stable"]["paired_resource_delta"]["cost_usd"]["mean"])
+
+
+class ReceiptTests(FixtureCase):
+    def test_compare_receipt_replays_even_when_supplied_inputs_are_reordered(self):
+        args = [EXAMPLES / name for name in ("stable.codex.jsonl", "improvement.codex.jsonl",
+                                             "no-skill.codex.jsonl")]
+        receipt = self.work / "receipt.json"
+        report = compare(*args, "auto")
+        receipt.write_text(pretty(report), encoding="utf-8")
+        self.assertTrue(verify(receipt, reversed(args))[0])
+        self.assertFalse(verify(receipt, args[:2])[0])
+        report["comparisons"]["candidate_vs_stable"]["lift_pp"] = 100
+        receipt.write_text(pretty(report), encoding="utf-8")
+        self.assertFalse(verify(receipt, [])[0])
+        del report["report_sha256"]
+        report["report_sha256"] = sha256(canonical(report)).hexdigest()
+        receipt.write_text(pretty(report), encoding="utf-8")
+        self.assertEqual((False, "Comparison replay mismatch"), verify(receipt, args))
+
+    def test_rehashed_receipt_missing_invariant_does_not_verify(self):
+        skill = self.skill("only")
+        report = inspect([skill], 1500, False)
+        receipt = self.work / "receipt.json"
+        receipt.write_text(pretty(report), encoding="utf-8")
+        self.assertTrue(verify(receipt, [skill])[0])
+        skill.write_bytes(skill.read_bytes() + b"\n")
+        self.assertEqual((False, "Input digest mismatch"), verify(receipt, [skill]))
+        del report["owner_decision"]
+        del report["report_sha256"]
+        report["report_sha256"] = sha256(canonical(report)).hexdigest()
+        receipt.write_text(pretty(report), encoding="utf-8")
+        self.assertFalse(verify(receipt, [])[0])
+
+    def test_legacy_and_previous_compare_schemas_are_explicitly_rejected(self):
+        legacy = self.work / "legacy.json"
+        legacy.write_text(pretty({"schema": "skilltally.compare/1", "owner_decision": None,
+                                  "action_authority": "none"}), encoding="utf-8")
+        self.assertEqual((False, "Unsupported legacy Skilltally v0.1 receipt schema"), verify(legacy, []))
+        prev = self.work / "prev.json"
+        for old_schema in ("tarebeam.inspect/1", "tarebeam.compare/1", "tarebeam.compare/2", "tarebeam.compare/3"):
+            prev.write_text(pretty({"schema": old_schema, "owner_decision": None,
+                                    "action_authority": "none"}), encoding="utf-8")
+            self.assertEqual((False, f"Unsupported replay version ({old_schema})"), verify(prev, []))
+
+    def test_verify_detailed_replays_sealed_custom_fpr_policy(self):
+        stable = [task(i, negative=True, invoked=None) for i in range(10)]
+        head = [task(i, "candidate", negative=True, invoked="bad" if i == 0 else None) for i in range(10)]
+        none = [task(i, "no_skill", negative=True, invoked=None) for i in range(10)]
+        s_p, h_p, n_p = self.traces("sp", *stable), self.traces("hp", *head), self.traces("np", *none)
+        res = compare(s_p, h_p, n_p, "auto", fpr_limit=0.10)
+        self.assertEqual("inconclusive", res["verdict"])
+        receipt = self.work / "custom_policy.json"
+        receipt.write_text(pretty(res), encoding="utf-8")
+        det = verify_detailed(receipt, [s_p, h_p, n_p])
+        self.assertTrue(det["valid"])
+        self.assertTrue(det["schema_valid"] and det["report_digest_valid"] and det["input_digests_valid"] and det["analysis_replayed"])
+        self.assertEqual("unverified", det["provenance_status"])
+        self.assertEqual("complete", det["capture_completeness"])
+
+
+class SchemaTests(FixtureCase):
+    def test_schemas_parse_strictly_without_duplicate_keys_and_validate_receipts(self):
+        inspect_schema = strict_json((SCHEMAS / "tarebeam-inspect.schema.json").read_text(encoding="utf-8"))
+        compare_schema = strict_json((SCHEMAS / "tarebeam-compare.schema.json").read_text(encoding="utf-8"))
+        matrix_schema = strict_json((SCHEMAS / "tarebeam-matrix.schema.json").read_text(encoding="utf-8"))
+        policy_schema = strict_json((SCHEMAS / "tarebeam-policy.schema.json").read_text(encoding="utf-8"))
+        for schema in (inspect_schema, compare_schema, matrix_schema, policy_schema):
+            self.assertEqual("https://json-schema.org/draft/2020-12/schema", schema["$schema"])
+            self.assertEqual("object", schema["type"])
+            self.assertFalse(schema["additionalProperties"])
+            self.assertTrue(set(schema["required"]) <= set(schema["properties"]))
+        for pfile in sorted((ROOT / "examples" / "policies").glob("*.policy.json")):
+            validate_schema(strict_json(pfile.read_text(encoding="utf-8")), policy_schema)
+
+        first = self.skill("alpha", "Measure routing drift. Not for beta.", body="Read-only.")
+        second = self.skill("beta", "Measure routing drift. Not for alpha.", body="Read-only.")
+        inspect_receipt = inspect([first, second], 1500, True)
+        validate_schema(inspect_receipt, inspect_schema)
+
+        for head in ("improvement", "regression", "routing-failure", "authority-breach"):
+            compare_receipt = compare(EXAMPLES / "stable.codex.jsonl", EXAMPLES / f"{head}.codex.jsonl",
+                                      EXAMPLES / "no-skill.codex.jsonl", "auto")
+            validate_schema(compare_receipt, compare_schema)
+
+        pr_text = pr_markdown(compare_receipt, ["stable.codex.jsonl", "authority-breach.codex.jsonl", "no-skill.codex.jsonl"])
+        self.assertIn("Tarebeam PR Receipt", pr_text)
+        self.assertIn("tarebeam verify --report", pr_text)
+        self.assertIn("Candidate vs no-skill", pr_text)
+
+        preflight = check_traces_preflight([EXAMPLES / "stable.codex.jsonl", EXAMPLES / "improvement.codex.jsonl",
+                                            EXAMPLES / "no-skill.codex.jsonl"])
+        self.assertTrue(preflight["ok"])
+        self.assertEqual("verified", preflight["identity"]["status"])
+
+        bad_preflight = check_traces_preflight([EXAMPLES / "stable.claude.jsonl", EXAMPLES / "improvement.codex.jsonl"])
+        self.assertFalse(bad_preflight["ok"])
+        self.assertEqual("mismatch", bad_preflight["identity"]["status"])
+
+        broken = dict(inspect_receipt, unexpected_field=True)
+        with self.assertRaisesRegex(AssertionError, "unexpected property"):
+            validate_schema(broken, inspect_schema)
+        missing_flag = strict_json(pretty(inspect_receipt))
+        del missing_flag["routing_overlap"][0]["both_model_invocation_disabled"]
+        with self.assertRaisesRegex(AssertionError, "missing required key"):
+            validate_schema(missing_flag, inspect_schema)
+
+    def test_skill_eval_harness_importer_produces_valid_two_arm_receipt(self):
+        spec = importlib.util.spec_from_file_location(
+            "skill_eval_harness_importer", ROOT / "examples" / "importers" / "skill_eval_harness_importer.py"
+        )
+        importer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(importer)
+        bench = self.work / "benchmark.json"
+        results = []
+        for idx in range(1, 8):
+            neg = idx == 7
+            results.append({"case_id": f"c-{idx}", "variant": "without_skill", "model": "m1",
+                            "execution_valid": True, "missing_output": False,
+                            "objective_passed": 1 if neg else 0, "objective_total": 1, "elapsed_ms": 100})
+            results.append({"case_id": f"c-{idx}", "variant": "with_skill", "model": "m1",
+                            "execution_valid": True, "missing_output": False,
+                            "objective_passed": 1, "objective_total": 1, "elapsed_ms": 90})
+        bench.write_text(pretty({"skill_name": "demo", "results": results}), encoding="utf-8")
+        written = importer.import_benchmark(bench, self.work / "out", negative_case_ids={"c-7"})
+        receipt = compare(None, written["candidate"], written["no_skill"], "auto", scope="two_arm_new_skill")
+        compare_schema = strict_json((SCHEMAS / "tarebeam-compare.schema.json").read_text(encoding="utf-8"))
+        validate_schema(receipt, compare_schema)
+        self.assertEqual("supported_gain", receipt["comparisons"]["candidate_vs_no_skill"]["evidence_status"])
+        self.assertEqual("verified", receipt["identity"]["status"])
+
+    def test_baseline_reuse_verification_fails_closed_on_model_or_payload_drift(self):
+        spec = importlib.util.spec_from_file_location(
+            "copilot_cli_capture", ROOT / "examples" / "observers" / "copilot_cli_capture.py"
+        )
+        cap = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cap)
+        base = self.traces(
+            "stable_reuse",
+            {"type": "tarebeam.run_metadata", "run_metadata": {
+                "arm": "stable", "harness": "copilot_cli", "harness_version": "1.0.125",
+                "model_id": "claude-haiku-4.5", "workload_sha256": "a" * 64, "skill_payload_sha256": "b" * 64,
+            }},
+            task(1, "stable"),
+        )
+        ok = cap.verify_reusable_baseline(
+            base, arm="stable", model="claude-haiku-4.5", harness_version="1.0.125",
+            workload_sha="a" * 64, expected_task_ids=["case-1"], expected_payload_sha="b" * 64,
+        )
+        self.assertEqual("claude-haiku-4.5", ok["model_id"])
+        with self.assertRaisesRegex(ValueError, "model_id"):
+            cap.verify_reusable_baseline(
+                base, arm="stable", model="gpt-6.3-astra", harness_version="1.0.125",
+                workload_sha="a" * 64, expected_task_ids=["case-1"], expected_payload_sha="b" * 64,
+            )
+
+
+class MatrixTests(FixtureCase):
+    def _write_tier(self, tag, model_id, *, cand_passes, cand_invoked, cand_breach=False, no_skill_breach=False,
+                    workload_sha="a" * 64, payload_sha="2" * 64):
+        meta_n = {"type": "tarebeam.run_metadata", "run_metadata": {"arm": "no_skill", "harness": "copilot_cli", "model_id": model_id, "workload_sha256": workload_sha}}
+        meta_s = {"type": "tarebeam.run_metadata", "run_metadata": {"arm": "stable", "harness": "copilot_cli", "model_id": model_id, "workload_sha256": workload_sha, "skill_payload_sha256": "1" * 64, "skill_estimated_tokens": 1000}}
+        meta_c = {"type": "tarebeam.run_metadata", "run_metadata": {"arm": "candidate", "harness": "copilot_cli", "model_id": model_id, "workload_sha256": workload_sha, "skill_payload_sha256": payload_sha, "skill_estimated_tokens": 800}}
+        n_rows = [meta_n,
+                  {**task(1, "no_skill", passed=False, invoked=None), "authority_breaches": ["unauthorized_tool:edit"] if no_skill_breach else []},
+                  task(2, "no_skill", passed=False, invoked=None),
+                  task(3, "no_skill", passed=False, invoked=None),
+                  task(4, "no_skill", passed=True, negative=True, invoked=None)]
+        s_rows = [meta_s,
+                  task(1, "stable", passed=True, invoked="observed"),
+                  task(2, "stable", passed=True, invoked="observed"),
+                  task(3, "stable", passed=True, invoked="observed"),
+                  task(4, "stable", passed=True, negative=True, invoked=None)]
+        c_rows = [meta_c,
+                  {**task(1, "candidate", passed=cand_passes[0], invoked=cand_invoked[0]), "authority_breaches": ["unauthorized_tool:edit"] if cand_breach else []},
+                  task(2, "candidate", passed=cand_passes[1], invoked=cand_invoked[1]),
+                  task(3, "candidate", passed=cand_passes[2], invoked=cand_invoked[2]),
+                  task(4, "candidate", passed=True, negative=True, invoked=None)]
+        rep = compare(self.traces(f"{tag}_s", *s_rows), self.traces(f"{tag}_c", *c_rows),
+                      self.traces(f"{tag}_n", *n_rows), "auto")
+        rpath = self.work / f"{tag}.json"
+        rpath.write_text(pretty(rep), encoding="utf-8")
+        return rpath
+
+    def test_matrix_synthesizes_fast_vs_frontier_and_verifies_replay(self):
+        fast = self._write_tier("fast", "small-1", cand_passes=(False, False, False),
+                                cand_invoked=("observed", None, "observed"), cand_breach=True, no_skill_breach=True)
+        frontier = self._write_tier("frontier", "frontier-1", cand_passes=(True, True, True),
+                                    cand_invoked=("observed", "observed", "observed"), cand_breach=False, no_skill_breach=True)
+        res = matrix([f"fast={fast}", f"frontier={frontier}"])
+        matrix_schema = strict_json((SCHEMAS / "tarebeam-matrix.schema.json").read_text(encoding="utf-8"))
+        validate_schema(res, matrix_schema)
+        self.assertEqual("frontier", res["reference_tier"])
+        codes = {d["code"] for d in res["diagnoses"]}
+        self.assertTrue({
+            "clarify_hard_guard_or_min_tier", "small_model_discovery_gap", "progressive_disclosure_tradeoff"
+        } <= codes)
+        self.assertIn("Tarebeam Multi-Tier Matrix", pr_markdown(res, [fast, frontier]))
+        mpath = self.work / "matrix.json"
+        mpath.write_text(pretty(res), encoding="utf-8")
+        det = verify_detailed(mpath, [frontier, fast])
+        self.assertTrue(det["valid"] and det["analysis_replayed"] and det["input_digests_valid"])
+
+    def test_matrix_fails_closed_on_payload_or_workload_mismatch(self):
+        a = self._write_tier("a", "m1", cand_passes=(True, True, True), cand_invoked=("observed",) * 3, payload_sha="2" * 64)
+        b = self._write_tier("b", "m2", cand_passes=(True, True, True), cand_invoked=("observed",) * 3, payload_sha="9" * 64)
+        with self.assertRaisesRegex(ValueError, "skill_payload_sha256"):
+            matrix([f"fast={a}", f"frontier={b}"])
+
+
+class CLITests(FixtureCase):
+    def test_both_channels_and_nonzero_inspect_status(self):
+        skill = self.skill("long", body="more words " * 80)
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = tarebeam.main(["inspect", str(skill), "--max-tokens", "50", "--format", "both"])
+        self.assertEqual(2, code)
+        self.assertEqual(2, json.loads(stdout.getvalue())["exit_code"])
+        self.assertIn("token_budget", stderr.getvalue())
+
+    def test_subcommand_argument_error_is_exit_three(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exc:
+            tarebeam.main(["compare", "--bogus"])
+        self.assertEqual(3, exc.exception.code)
+
+    def test_doctor_and_lazy_version(self):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            self.assertEqual(0, tarebeam.main(["doctor", "--json"]))
+        report = json.loads(stdout.getvalue())
+        self.assertEqual([], report["dependencies"])
+        self.assertEqual("none", report["action_authority"])
+        run = subprocess.run([sys.executable, "-B", str(SCRIPTS / "tarebeam.py"), "--version"],
+                             text=True, capture_output=True, check=True)
+        self.assertEqual(f"tarebeam {(ROOT / 'VERSION').read_text().strip()}", run.stdout.strip())

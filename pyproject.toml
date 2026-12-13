@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tarebeam"
+version = "0.4.1"
+description = "Offline paired evidence for Agent Skill performance, routing, and authority"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.14",
+]
+
+[project.scripts]
+tarebeam = "tarebeam:main"
+
+[project.urls]
+Repository = "https://github.com/rad-ox/tarebeam"
+
+[tool.setuptools]
+package-dir = {"" = "scripts"}
+py-modules = ["tarebeam", "tarebeam_core", "tarebeam_inspect", "tarebeam_compare", "tarebeam_matrix", "tarebeam_traces"]

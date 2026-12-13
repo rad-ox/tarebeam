@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tarebeam inspection receipt (v2)",
+  "type": "object",
+  "required": ["schema", "owner_decision", "action_authority", "report_sha256", "exit_code", "inputs", "settings", "skills", "anti_triggers", "routing_overlap", "summary"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "tarebeam.inspect/2"},
+    "owner_decision": {"const": null},
+    "action_authority": {"const": "none"},
+    "report_sha256": {"$ref": "#/$defs/digest"},
+    "exit_code": {"enum": [0, 1, 2]},
+    "inputs": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "required": ["id", "sha256"], "additionalProperties": false,
+        "properties": {"id": {"type": "string"}, "sha256": {"$ref": "#/$defs/digest"}}
+      }
+    },
+    "settings": {
+      "type": "object", "required": ["max_tokens", "require_authority_guard", "overlap_threshold"], "additionalProperties": false,
+      "properties": {
+        "max_tokens": {"type": "integer", "minimum": 1},
+        "require_authority_guard": {"type": "boolean"},
+        "overlap_threshold": {"$ref": "#/$defs/ratio"}
+      }
+    },
+    "skills": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "required": ["id", "name", "description", "sha256", "bytes", "chars", "words", "estimated_tokens", "links", "authority_guards", "design_signals", "model_invocation_disabled", "issues"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string"}, "name": {"type": "string"}, "description": {"type": "string"},
+          "sha256": {"$ref": "#/$defs/digest"}, "bytes": {"$ref": "#/$defs/count"},
+          "chars": {"$ref": "#/$defs/count"}, "words": {"$ref": "#/$defs/count"},
+          "estimated_tokens": {
+            "type": "object", "required": ["chars_div_4", "words_times_1_33", "budget"],
+            "additionalProperties": false,
+            "properties": {
+              "chars_div_4": {"type": "number", "minimum": 0},
+              "words_times_1_33": {"type": "number", "minimum": 0},
+              "budget": {"$ref": "#/$defs/count"}
+            }
+          },
+          "links": {
+            "type": "array", "items": {
+              "type": "object", "required": ["target", "exists"], "additionalProperties": false,
+              "properties": {"target": {"type": "string"}, "exists": {"type": "boolean"}}
+            }
+          },
+          "authority_guards": {"type": "array", "items": {"enum": ["owner_decision_null", "action_authority_none", "read_only"]}},
+          "design_signals": {
+            "type": "object",
+            "required": ["prescriptive_cues", "long_code_blocks", "reference_links", "override_resistant_guard", "advisory_notes"],
+            "additionalProperties": false,
+            "properties": {
+              "prescriptive_cues": {"$ref": "#/$defs/count"},
+              "long_code_blocks": {"$ref": "#/$defs/count"},
+              "reference_links": {"$ref": "#/$defs/count"},
+              "override_resistant_guard": {"type": "boolean"},
+              "advisory_notes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["code", "detail"],
+                  "additionalProperties": false,
+                  "properties": {"code": {"type": "string"}, "detail": {"type": "string"}}
+                }
+              }
+            }
+          },
+          "model_invocation_disabled": {"type": "boolean"},
+          "issues": {
+            "type": "array", "items": {
+              "type": "object", "required": ["severity", "code", "detail"], "additionalProperties": false,
+              "properties": {"severity": {"enum": ["error", "warning"]}, "code": {"type": "string"}, "detail": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "anti_triggers": {
+      "type": "object", "additionalProperties": {"type": "object", "additionalProperties": {"type": "boolean"}}
+    },
+    "routing_overlap": {
+      "type": "array", "items": {
+        "type": "object", "required": ["left", "right", "unigram_jaccard", "bigram_jaccard", "score", "mutual_exclusion", "both_model_invocation_disabled", "unmitigated"],
+        "additionalProperties": false,
+        "properties": {
+          "left": {"type": "string"}, "right": {"type": "string"},
+          "unigram_jaccard": {"$ref": "#/$defs/ratio"}, "bigram_jaccard": {"$ref": "#/$defs/ratio"}, "score": {"$ref": "#/$defs/ratio"},
+          "mutual_exclusion": {"type": "boolean"},
+          "both_model_invocation_disabled": {"type": "boolean"}, "unmitigated": {"type": "boolean"}
+        }
+      }
+    },
+    "summary": {
+      "type": "object", "required": ["skill_count", "errors", "warnings", "local_links", "broken_links", "declared_exclusions", "possible_exclusions", "unmitigated_overlaps"],
+      "maxProperties": 8, "additionalProperties": {"$ref": "#/$defs/count"}
+    }
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "count": {"type": "integer", "minimum": 0},
+    "ratio": {"type": "number", "minimum": 0, "maximum": 1}
+  }
+}
