@@ -47,15 +47,15 @@
   </g>
 
   <g font-family="'JetBrains Mono', 'Ubuntu Sans Mono', SFMono-Regular, Consolas, monospace" font-size="12" font-weight="600" letter-spacing=".8">
-    <text x="80" y="41" fill="#7DD3FC">TAREBEAM 0.4.1 <tspan fill="#9FB5AD">/</tspan> PAIRED SKILL EVIDENCE <tspan fill="#9FB5AD">/</tspan> <tspan fill="#59E1BE">STDLIB-ONLY</tspan></text>
+    <text x="80" y="41" fill="#7DD3FC">TAREBEAM 0.4.1  /  PAIRED SKILL EVIDENCE  /  <tspan fill="#59E1BE">STDLIB-ONLY</tspan></text>
     <text x="1164" y="41" text-anchor="end" fill="#9FB5AD">3-ARM EVAL · FAST × FRONTIER · 0 DEPS</text>
   </g>
 
   <text x="36" y="96" font-family="Archivo, 'Ubuntu Sans', 'Segoe UI', sans-serif" font-size="38" font-weight="500" letter-spacing="-1.2" fill="#EEECE6">tarebeam <tspan fill="#9FB5AD" font-weight="400">—</tspan> paired-skill-evidence</text>
   <text x="36" y="119" font-family="'JetBrains Mono', 'Ubuntu Sans Mono', SFMono-Regular, Consolas, monospace" font-size="12.5" letter-spacing=".45" fill="#C5C8C2">NO-SKILL <tspan fill="#59E1BE">·</tspan> STABLE <tspan fill="#59E1BE">·</tspan> CANDIDATE <tspan fill="#F9BC53">⚖</tspan> 2×2 ROUTING, SKILL DRAG &amp; REPLAYABLE RECEIPT</text>
   <g font-family="Archivo, 'Ubuntu Sans', 'Segoe UI', sans-serif" font-size="14.5" fill="#C5C8C2">
-    <text x="36" y="146">Weigh paired offline traces across fast and frontier models: catch silent file edits,</text>
-    <text x="36" y="167">false routing, and over-constraint skill_drag — replayed offline with zero action authority.</text>
+    <text x="36" y="146">Compare paired offline traces across fast and frontier models: catch regressions,</text>
+    <text x="36" y="167">missed triggers, unauthorized tool edits, and over-constraining rules before merge.</text>
   </g>
 
   <line x1="892" y1="64" x2="892" y2="170" stroke="#383B3D"/>
@@ -99,7 +99,12 @@
     <path d="M236 343h124c78 0 116-47 180-47" stroke="#59E1BE" stroke-width="2.2"/>
 
     <!-- Center balance kernel at (600, 296) -->
-    <circle cx="600" cy="296" r="56" stroke="#9FB5AD" stroke-width="1" opacity=".42" stroke-dasharray="3 8"/>
+    <g>
+      <circle cx="600" cy="296" r="56" stroke="#9FB5AD" stroke-width="1" opacity=".46" stroke-dasharray="3 8"/>
+      <circle cx="600" cy="240" r="2.6" fill="#38BDF8"/>
+      <circle cx="600" cy="352" r="2.6" fill="#59E1BE"/>
+      <animateTransform attributeName="transform" type="rotate" from="0 600 296" to="360 600 296" dur="28s" repeatCount="indefinite"/>
+    </g>
     <circle cx="600" cy="296" r="42" stroke="#59E1BE" stroke-width="1.1" opacity=".48"/>
     <path d="M558 296h84" stroke="#EEECE6" stroke-width="3"/>
     <path d="M600 264v64" stroke="#9FB5AD" stroke-width="1.3" opacity=".7"/>
@@ -109,13 +114,33 @@
     <!-- Outgoing rays to Authority Gate -->
     <path d="M642 290c64-10 108-32 192-32h22" stroke="#FB7185" stroke-width="2.1" stroke-dasharray="6 5"/>
     <path d="M642 302c64 10 108 32 192 32h22" stroke="#59E1BE" stroke-width="2.3"/>
+    <path d="M642 302c64 10 108 32 192 32h22" stroke="#74FFE4" stroke-width="2.8" stroke-dasharray="10 48" opacity=".9">
+      <animate attributeName="stroke-dashoffset" from="232" to="0" dur="3.4s" repeatCount="indefinite"/>
+    </path>
     <path d="M842 224v144" stroke="#F9BC53" stroke-width="1.6" stroke-dasharray="5 5"/>
   </g>
+
+  <!-- Traveling paired-arm signal packets -->
+  <circle r="3.4" fill="#7DD3FC">
+    <animateMotion dur="3.4s" repeatCount="indefinite" path="M236 249h124c78 0 116 47 180 47"/>
+    <animate attributeName="opacity" values="0.15;1;1;0.15" keyTimes="0;0.15;0.85;1" dur="3.4s" repeatCount="indefinite"/>
+  </circle>
+  <circle r="3.2" fill="#EEECE6">
+    <animateMotion dur="3.4s" begin="0.4s" repeatCount="indefinite" path="M236 296h304"/>
+    <animate attributeName="opacity" values="0.15;1;1;0.15" keyTimes="0;0.15;0.85;1" dur="3.4s" begin="0.4s" repeatCount="indefinite"/>
+  </circle>
+  <circle r="3.6" fill="#74FFE4">
+    <animateMotion dur="3.4s" begin="0.8s" repeatCount="indefinite" path="M236 343h124c78 0 116-47 180-47"/>
+    <animate attributeName="opacity" values="0.15;1;1;0.15" keyTimes="0;0.15;0.85;1" dur="3.4s" begin="0.8s" repeatCount="indefinite"/>
+  </circle>
 
   <circle cx="236" cy="249" r="3.8" fill="#38BDF8"/>
   <circle cx="236" cy="296" r="3.8" fill="#9FB5AD"/>
   <circle cx="236" cy="343" r="3.8" fill="#59E1BE"/>
-  <circle cx="600" cy="296" r="9" fill="#59E1BE" opacity=".82" filter="url(#bloom)"/>
+  <circle cx="600" cy="296" r="9" fill="#59E1BE" opacity=".82" filter="url(#bloom)">
+    <animate attributeName="r" values="7.5;11.5;7.5" dur="3.4s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values=".68;1;.68" dur="3.4s" repeatCount="indefinite"/>
+  </circle>
   <circle cx="600" cy="296" r="4.5" fill="#74FFE4"/>
 
   <!-- Stage 03: Two crisp high-contrast verdict cards -->

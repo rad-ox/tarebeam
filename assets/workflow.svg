@@ -44,10 +44,17 @@
 
   <path d="M48 138h1104M64 118h1072M64 158h1072" fill="none" stroke="#9FB5AD" opacity=".17" stroke-width=".8" stroke-dasharray="2 9"/>
   <path d="M66 138h102c46 0 66-17 108-17s70 17 112 17h68c44 0 65-17 108-17s68 17 112 17h68c44 0 65-17 108-17s68 17 112 17h104" fill="none" stroke="#59E1BE" stroke-width="2.1" stroke-linecap="round"/>
+  <path d="M66 138h102c46 0 66-17 108-17s70 17 112 17h68c44 0 65-17 108-17s68 17 112 17h68c44 0 65-17 108-17s68 17 112 17h104" fill="none" stroke="#74FFE4" stroke-width="2.8" stroke-dasharray="10 62" stroke-linecap="round" opacity=".88">
+    <animate attributeName="stroke-dashoffset" from="288" to="0" dur="4.6s" repeatCount="indefinite"/>
+  </path>
 
   <circle cx="66" cy="138" r="4" fill="#38BDF8"/>
   <circle cx="1144" cy="138" r="6.8" fill="none" stroke="#59E1BE" opacity=".65"/>
   <circle cx="1144" cy="138" r="3.8" fill="#59E1BE"/>
+  <circle r="3.6" fill="#74FFE4">
+    <animateMotion dur="4.6s" repeatCount="indefinite" path="M66 138h102c46 0 66-17 108-17s70 17 112 17h68c44 0 65-17 108-17s68 17 112 17h68c44 0 65-17 108-17s68 17 112 17h104"/>
+    <animate attributeName="opacity" values="0.15;1;1;0.15" keyTimes="0;0.1;0.9;1" dur="4.6s" repeatCount="indefinite"/>
+  </circle>
 
   <g font-family="Archivo, 'Ubuntu Sans', 'Segoe UI', sans-serif" font-size="28" font-weight="500" letter-spacing="-1" opacity=".82">
     <text x="42" y="79" fill="#38BDF8">01</text>
@@ -126,7 +133,7 @@
   </g>
 
   <g font-family="'JetBrains Mono', 'Ubuntu Sans Mono', SFMono-Regular, Consolas, monospace" font-size="12" fill="#C5C8C2">
-    <text x="32" y="320"><tspan fill="#9FB5AD" font-weight="600">EXIT</tspan>  <tspan fill="#59E1BE">0</tspan> improvement · <tspan fill="#7DD3FC">1</tspan> neutral · <tspan fill="#FB7185">2</tspan> regression / blocked · <tspan fill="#F9BC53">3</tspan> error</text>
-    <text x="1168" y="320" text-anchor="end" fill="#9FB5AD">standalone · zero .drift/ required</text>
+    <text x="32" y="320">EXIT · <tspan fill="#59E1BE">0</tspan> improvement · <tspan fill="#7DD3FC">1</tspan> neutral · <tspan fill="#FB7185">2</tspan> regression / blocked · <tspan fill="#F9BC53">3</tspan> error</text>
+    <text x="1168" y="320" text-anchor="end" fill="#9FB5AD">standalone · offline · read-only</text>
   </g>
 </svg>

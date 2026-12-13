@@ -15,8 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 FILES = (
     ".gitattributes", ".gitignore", ".github/CODE_OF_CONDUCT.md", ".github/CONTRIBUTING.md",
     ".github/SECURITY.md", ".github/workflows/ci.yml", "LICENSE", "Makefile", "README.md",
-    "SKILL.md", "VERSION", "install.sh", "pyproject.toml", "assets/banner.svg", "assets/logo.svg",
-    "assets/workflow.svg", "docs/CHANGELOG.md", "docs/portfolio-baseline-report.md",
+    "SKILL.md", "VERSION", "install.sh", "pyproject.toml", "assets/banner.svg", "assets/icon.svg",
+    "assets/logo.svg", "assets/social-preview.png", "assets/workflow.svg", "docs/CHANGELOG.md",
+    "docs/portfolio-baseline-report.md",
     "references/method-and-protocol.md", "schemas/tarebeam-compare.schema.json",
     "schemas/tarebeam-inspect.schema.json", "schemas/tarebeam-matrix.schema.json",
     "schemas/tarebeam-policy.schema.json",
@@ -110,7 +111,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.svg_only:
-            for name in ("banner.svg", "logo.svg", "workflow.svg"):
+            for name in ("banner.svg", "icon.svg", "logo.svg", "workflow.svg"):
                 check_svg(ROOT / "assets" / name)
         elif args.keys_only:
             targets = list(FILES)

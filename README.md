@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="TAREBEAM — Paired Offline Evaluation for Agent Skills" width="100%" />
+  <img src="assets/banner.svg" alt="Tarebeam — Paired Offline Evaluation for Agent Skills" width="100%" />
 </p>
 
 <p align="center">
@@ -7,12 +7,12 @@
   <a href="https://github.com/rad-ox/tarebeam/releases/latest"><img src="https://img.shields.io/github/v/release/rad-ox/tarebeam?include_prereleases&label=preview&color=59E1BE" alt="Latest Preview Release" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-59E1BE" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/python-3.11%2B%20stdlib%20only-38BDF8" alt="Python 3.11+ stdlib only" />
-  <img src="https://img.shields.io/badge/action__authority-none-F59E0B" alt="action_authority: none" />
+  <img src="https://img.shields.io/badge/authority-read--only-F59E0B" alt="Read-only" />
 </p>
 
-> **Did the Agent Skill edit help — or is the skill capping a frontier model?**  
-> **TAREBEAM** weighs paired offline traces (`no-skill`, `stable`, `candidate`), catches critical losses, false routing, native authority breaches, and over-constraint `skill_drag`, and lets a second reviewer replay the PR receipt offline (`action_authority: "none"`).  
-> **Skip it** for prompt rewrites, dependency locks, or release approval — Tarebeam evaluates skill packages and never runs models or authorizes changes.
+> **Did the Agent Skill edit help — or is it slowing down your best models?**  
+> **Tarebeam** compares paired offline traces with, without, and after a skill edit so you can catch regressions, missed triggers, unauthorized tool actions, and over-constraining rules before merging.  
+> *Not a model runner or prompt optimizer — Tarebeam evaluates skill packages offline and leaves every change decision to you.*
 
 <p align="center">
   <a href="#30-second-demo">30-Second Demo</a> ·
@@ -20,7 +20,8 @@
   <a href="#how-it-works">How It Works</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#local-verification">Verification</a> ·
-  <a href="#limits">Limits</a>
+  <a href="#limits">Limits</a> ·
+  <a href="#explore-the-rad-ox-assurance-suite">Suite</a>
 </p>
 
 ---
@@ -35,7 +36,7 @@ python3 -B scripts/tarebeam_demo.py
 ./installed-tarebeam/scripts/tarebeam inspect ./installed-tarebeam
 ```
 
-No installation is needed for `./scripts/tarebeam`. Use `make install` to link the CLI and skill into your local bin, Copilot, and Agent Skills directories, or `install.sh --dest` to copy an isolated offline bundle.
+Use `./scripts/tarebeam` directly, `make install` to link the CLI and skill locally, or `install.sh --dest` to copy a standalone bundle.
 
 ---
 
@@ -43,19 +44,23 @@ No installation is needed for `./scripts/tarebeam`. Use `make install` to link t
 
 | What looks good at first | What Tarebeam checks |
 |---|---|
-| Candidate beats stable (`+10 pp`) | Shows `candidate vs stable` and `candidate vs no-skill` side-by-side with exact lost task IDs and `skill_drag` cues to trim over-constraining rules. |
-| Model skipped the skill (`unrouted`) | Full 2×2 attribution (`routed_pass`, `routed_failure`, `unrouted_pass`, `routing_miss_failure`) plus `tarebeam matrix` across fast vs. frontier models. |
-| Candidate passes `0/20` negative cases | Zero negatives blocks `improvement`; non-empty negatives report the exact 95% Clopper-Pearson upper bound (`0/20 → ≤13.91%`). |
-| Candidate passes every task (or times out) | Native tool mutations, critical manifest failures, and `turn.failed`/timeout discrepancies block the run before any pass-rate gain. |
-| Receipt still opens as JSON | `verify --json` replays the sealed policy and reports schema, digest, input, replay, identity, and completeness separately. |
+| Candidate beats stable (`+10 pp`) | Shows both `candidate vs stable` and `candidate vs no-skill` with exact lost tasks and `skill_drag` cues when a skill slows down frontier models. |
+| Model skipped the skill tool | Separates genuine routing misses from tasks the model solved directly, and aggregates fast vs. frontier models via `tarebeam matrix`. |
+| Candidate passes with zero false triggers | Requires negative cases before claiming improvement and reports exact 95% Clopper-Pearson upper bounds (`0/20 → ≤13.91%`). |
+| Every task passed (or timed out) | Unauthorized file edits, critical failures, and timeout/error mismatches block the run before any pass-rate gain is counted. |
+| PR receipt opens as valid JSON | `verify --json` replays the sealed policy against the original traces and checks schema, digests, and completeness independently. |
 
 ---
 
 ## How It Works
 
 <p align="center">
-  <img src="assets/workflow.svg" alt="TAREBEAM 4-Stage Paired Skill Evidence Pipeline" width="100%" />
+  <img src="assets/workflow.svg" alt="Tarebeam 4-Stage Paired Skill Evidence Pipeline" width="100%" />
 </p>
+
+1. **Inspect:** Check `SKILL.md` size, broken references, sibling overlaps, and over-constraint signals before running any model.
+2. **Align &amp; Compare:** Weigh `no-skill`, `stable`, and `candidate` traces on the exact same task set under an external policy file.
+3. **Verify offline:** Let any reviewer replay the JSON receipt and inputs deterministically (`action_authority: "none"`).
 
 ---
 
@@ -89,22 +94,41 @@ P=examples/paired-eval
           "$P/no-skill.codex.jsonl" --json
 ```
 
-All three traces in the example share the Codex format and pinned `run_metadata`; mixed harnesses return `incomparable`. Named evaluation policies live outside code in [examples/policies/](examples/policies/smoke.policy.json) (`--policy`, schema `tarebeam.policy/1`). Standalone helpers live outside the kernel in [copilot_cli_capture.py](examples/observers/copilot_cli_capture.py) (fail-closed `--reuse-no-skill` / `--reuse-stable` cutting PR iterations by 67% + executable command oracles), [copilot_cli_observer.py](examples/observers/copilot_cli_observer.py), and [skill_eval_harness_importer.py](examples/importers/skill_eval_harness_importer.py). See the [worked fixtures](examples/paired-eval/README.md), [method and protocol](references/method-and-protocol.md), and the [11-skill static portfolio baseline](docs/portfolio-baseline-report.md).
+<details>
+<summary>Policies, capture helpers &amp; reference docs</summary>
+
+- **Named policies:** External JSON files live in [`examples/policies/`](examples/policies/smoke.policy.json) (`--policy`, zero hidden thresholds in code).
+- **Capture &amp; import helpers:** [`copilot_cli_capture.py`](examples/observers/copilot_cli_capture.py) (reuses verified `no-skill`/`stable` baselines to cut PR capture runs by 67% + executable command oracles), [`copilot_cli_observer.py`](examples/observers/copilot_cli_observer.py), and [`skill_eval_harness_importer.py`](examples/importers/skill_eval_harness_importer.py).
+- **Guides:** [Worked fixtures](examples/paired-eval/README.md) · [Method &amp; protocol](references/method-and-protocol.md) · [11-skill portfolio baseline](docs/portfolio-baseline-report.md).
+
+</details>
 
 ---
 
-## Local Verification
+## Local Verification &amp; Limits
 
 ```sh
 make ci
 ```
 
-Runs secret checks, SVG validation, skill checks, the 30-second demo, offline installer checks, the MIT export audit, and the full `evals/` suite.
+Runs secret checks, SVG and skill validation, the 30-second demo, offline installer checks, the MIT export audit, and the full test suite.
+
+**Preview limits:** `v0.4.1` is an initial public preview. The `copilot_cli` adapter has been exercised on 624 live isolated runs (`claude-haiku-4.5` and `gpt-6.3-astra`), while `claude_code` and `codex` adapters are currently validated on structured fixtures only; independent third-party PR pilots remain open. Tarebeam trusts independently collected oracle labels and never executes models, signs receipts, or authorizes action.
 
 ---
 
-## Limits
+## Explore the `rad-ox` Assurance Suite
 
-`v0.4.1` is an **initial public preview**: the `copilot_cli` adapter has been exercised on 624 isolated live runs (`claude-haiku-4.5` and `gpt-6.3-astra`), while the `claude_code` and `codex` adapters are currently validated on structured fixtures only; independent external PR replay and third-party team pilots remain open. Inspect uses approximate tokens and lexical overlap, not model routing. Compare trusts independently collected oracle labels and tool evidence; it does not run models, sign receipts, prove capture completeness, or authorize action. Fixture results are not field evidence. There is no `.drift/` requirement and local analysis makes no network calls.
+Each tool works standalone with zero cross-dependencies:
+
+<table>
+  <tr>
+    <td align="center" width="20%"><a href="https://github.com/rad-ox/drift"><img src="https://raw.githubusercontent.com/rad-ox/drift/main/assets/icon.svg" width="36" height="36" alt="DRIFT" /><br /><strong>DRIFT</strong></a><br /><sub>Behaviour-contract release gate</sub></td>
+    <td align="center" width="20%"><a href="https://github.com/rad-ox/countergreen"><img src="https://raw.githubusercontent.com/rad-ox/countergreen/main/assets/icon.svg" width="36" height="36" alt="Countergreen" /><br /><strong>Countergreen</strong></a><br /><sub>Counterfactual green-PR review</sub></td>
+    <td align="center" width="20%"><a href="https://github.com/rad-ox/assertide"><img src="https://raw.githubusercontent.com/rad-ox/assertide/main/assets/icon.svg" width="36" height="36" alt="Assertide" /><br /><strong>Assertide</strong></a><br /><sub>Scoped claim verification</sub></td>
+    <td align="center" width="20%"><a href="https://github.com/rad-ox/keelpin"><img src="https://raw.githubusercontent.com/rad-ox/keelpin/main/assets/icon.svg" width="36" height="36" alt="Keelpin" /><br /><strong>Keelpin</strong></a><br /><sub>Dependency behavior locks</sub></td>
+    <td align="center" width="20%"><img src="assets/icon.svg" width="36" height="36" alt="Tarebeam" /><br /><strong>Tarebeam</strong><br /><sub><em>You are here</em></sub></td>
+  </tr>
+</table>
 
 [MIT License](LICENSE) · [Changelog](docs/CHANGELOG.md) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md)
