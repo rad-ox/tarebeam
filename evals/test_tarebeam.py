@@ -830,6 +830,21 @@ class MatrixTests(FixtureCase):
             matrix([f"fast={a}", f"frontier={b}"])
 
 
+    def test_export_key_scanner_catches_stateless_ghs_jwt_tokens(self):
+        spec = importlib.util.spec_from_file_location("export_public", SCRIPTS / "export_public.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        prefix = b"gh" + b"s_"
+        stateless_ghs = (
+            b"token=" + prefix + b"eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9."
+            b"eyJpc3MiOiJnaXRodWIiLCJzdWIiOiJpbnN0LTQyIn0."
+            b"SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQ-ssw5c"
+        )
+        self.assertTrue(any(p.search(stateless_ghs) for p in mod.KEY_PATTERNS))
+        classic_ghs = prefix + b"A" * 36
+        self.assertTrue(any(p.search(classic_ghs) for p in mod.KEY_PATTERNS))
+
+
 class CLITests(FixtureCase):
     def test_both_channels_and_nonzero_inspect_status(self):
         skill = self.skill("long", body="more words " * 80)

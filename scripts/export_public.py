@@ -38,7 +38,7 @@ FILES = (
 SVG = "{http://www.w3.org/2000/svg}"
 KEY_PATTERNS = (
     re.compile(rb"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----"),
-    re.compile(rb"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|AKIA[A-Z0-9]{16})\b"),
+    re.compile(rb"\b(?:gh[pour]_[A-Za-z0-9]{30,}|ghs_[A-Za-z0-9.\-_]{36,}|github_pat_[A-Za-z0-9_]{40,}|AKIA[A-Z0-9]{16})\b"),
 )
 
 

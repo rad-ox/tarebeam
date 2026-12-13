@@ -1,6 +1,55 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-labelledby="title">
-  <title id="title">Tarebeam mark: three paired arms and an authority gate</title>
-  <rect x="1" y="1" width="118" height="118" rx="16" fill="#182229" stroke="#45565d" stroke-width="2"/>
-  <path d="M22 39H52L62 30H82M22 64H45L58 55H82M22 89H37L53 80H82" fill="none" stroke="#5be0bf" stroke-width="4" stroke-linecap="round"/>
-  <path d="M95 21V98" stroke="#f9bc68" stroke-width="3" stroke-dasharray="4 4"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="logo-title logo-desc">
+  <title id="logo-title">TAREBEAM — Paired Offline Evaluation for Agent Skills</title>
+  <desc id="logo-desc">Three paired trace rails converge across a balanced mint fulcrum toward an amber dashed authority stop on an Observatory Deck dial.</desc>
+  <defs>
+    <radialGradient id="deck" cx="50%" cy="46%" r="72%">
+      <stop offset="0" stop-color="#1E2428"/>
+      <stop offset=".63" stop-color="#181B1F"/>
+      <stop offset="1" stop-color="#111417"/>
+    </radialGradient>
+    <linearGradient id="rim" x2="100%" y2="100%">
+      <stop offset="0" stop-color="#38BDF8" stop-opacity=".92"/>
+      <stop offset=".58" stop-color="#59E1BE" stop-opacity=".88"/>
+      <stop offset="1" stop-color="#F59E0B" stop-opacity=".82"/>
+    </linearGradient>
+    <pattern id="dots" x="4" y="4" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1.1" fill="#8D9B9B" opacity=".24"/>
+    </pattern>
+    <radialGradient id="mint">
+      <stop offset="0" stop-color="#59E1BE" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#59E1BE" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="bloom" x="-150%" y="-150%" width="400%" height="400%">
+      <feGaussianBlur stdDeviation="8"/>
+    </filter>
+  </defs>
+
+  <rect x="20" y="20" width="472" height="472" rx="96" fill="url(#deck)" stroke="url(#rim)" stroke-width="2.5"/>
+  <rect x="38" y="38" width="436" height="436" rx="80" fill="none" stroke="#383B3D"/>
+  <rect x="38" y="38" width="436" height="436" rx="80" fill="url(#dots)"/>
+  <circle cx="256" cy="256" r="176" fill="url(#mint)"/>
+
+  <g fill="none">
+    <circle cx="256" cy="256" r="156" stroke="#9FB5AD" opacity=".42" stroke-width="1.4" stroke-dasharray="4 16"/>
+    <circle cx="256" cy="256" r="112" stroke="#59E1BE" opacity=".32" stroke-width="1.2"/>
+    <path d="M56 256H456 M256 56V456" stroke="#9FB5AD" opacity=".20" stroke-dasharray="3 11"/>
+  </g>
+
+  <!-- Three paired trace arms converging into the balance fulcrum -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M96 178H176L230 236H354" stroke="#38BDF8" stroke-width="7"/>
+    <path d="M96 256H354" stroke="#9FB5AD" stroke-width="6"/>
+    <path d="M96 334H176L230 276H354" stroke="#59E1BE" stroke-width="7"/>
+    <path d="M388 106V406" stroke="#F9BC53" stroke-width="6" stroke-dasharray="12 12"/>
+  </g>
+
+  <circle cx="96" cy="178" r="8" fill="#38BDF8"/>
+  <circle cx="96" cy="256" r="8" fill="#9FB5AD"/>
+  <circle cx="96" cy="334" r="8" fill="#59E1BE"/>
+
+  <!-- Central balance fulcrum diamond -->
+  <polygon points="256,214 298,256 256,298 214,256" fill="#132623" stroke="#EEECE6" stroke-width="4.5"/>
+  <polygon points="256,226 286,256 256,286 226,256" fill="#102926" stroke="#59E1BE" stroke-width="3"/>
+  <circle cx="256" cy="256" r="16" fill="#59E1BE" opacity=".8" filter="url(#bloom)"/>
+  <circle cx="256" cy="256" r="9" fill="#74FFE4"/>
 </svg>

@@ -1,33 +1,141 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" role="img" aria-labelledby="title description">
-  <title id="title">Tarebeam — paired Agent Skill evidence</title>
-  <desc id="description">An Observatory Deck panel with three experiment arms and a separate authority gate.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 440" role="img" aria-labelledby="banner-title banner-desc">
+  <title id="banner-title">TAREBEAM — Paired Offline Evaluation for Agent Skills</title>
+  <desc id="banner-desc">Three paired trace arms (no-skill, stable, candidate) enter the Tarebeam balance kernel. Authority breaches, critical regressions, and frontier skill drag are blocked before any pass-rate gain is credited.</desc>
   <defs>
-    <pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse">
-      <circle cx="2" cy="2" r="1" fill="#758992" opacity=".32"/>
-    </pattern>
-    <linearGradient id="deck" x2="100%" y2="100%">
-      <stop stop-color="#232e35"/><stop offset="1" stop-color="#12161a"/>
+    <radialGradient id="deck" cx="50%" cy="58%" r="76%">
+      <stop offset="0" stop-color="#1E2428"/>
+      <stop offset=".6" stop-color="#181B1F"/>
+      <stop offset="1" stop-color="#111417"/>
+    </radialGradient>
+    <linearGradient id="rim" x2="100%" y2="100%">
+      <stop offset="0" stop-color="#38BDF8"/>
+      <stop offset=".58" stop-color="#59E1BE"/>
+      <stop offset="1" stop-color="#F59E0B"/>
     </linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="11" cy="11" r=".9" fill="#8D9B9B" opacity=".24"/>
+    </pattern>
+    <radialGradient id="sky-glow">
+      <stop offset="0" stop-color="#38BDF8" stop-opacity=".15"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="mint-glow">
+      <stop offset="0" stop-color="#59E1BE" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#59E1BE" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="amber-glow">
+      <stop offset="0" stop-color="#F59E0B" stop-opacity=".13"/>
+      <stop offset="1" stop-color="#FB7185" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="block-beam" gradientUnits="userSpaceOnUse" x1="600" y1="298" x2="860" y2="256">
+      <stop offset="0" stop-color="#F59E0B"/>
+      <stop offset="1" stop-color="#FB7185"/>
+    </linearGradient>
+    <filter id="bloom" x="-150%" y="-150%" width="400%" height="400%">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
   </defs>
-  <rect x="1" y="1" width="1198" height="398" rx="14" fill="url(#deck)" stroke="#38454f" stroke-width="2"/>
-  <path d="M37 62H1163M37 346H1163M542 82V328" fill="none" stroke="#45565d"/>
-  <g font-family="monospace" font-size="16" letter-spacing="2">
-    <circle cx="45" cy="36" r="4" fill="#5be0bf"/>
-    <text x="60" y="42" fill="#7dd3fc">RAD-OX / OBSERVATORY DECK</text>
-    <text x="1163" y="42" text-anchor="end" fill="#b9c9cf">P0 · META-ASSURANCE / V0.4.1</text>
-    <text x="44" y="295" fill="#5be0bf">THREE ARMS · ONE TASK SET</text>
-    <text x="44" y="376" fill="#b9c9cf">STDLIB · OFFLINE · NO ACTION AUTHORITY</text>
+
+  <rect x=".75" y=".75" width="1198.5" height="438.5" rx="10" fill="url(#deck)" stroke="#2E3237" stroke-width="1.5"/>
+
+  <!-- Top-left Brand Mark (30x30) -->
+  <g transform="translate(36 22)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <rect x=".6" y=".6" width="28.8" height="28.8" rx="7.4" fill="#14171A" stroke="url(#rim)" stroke-width="1.2"/>
+    <path d="M6 10h10l3-2h4M6 15h17M6 20h10l3 2h4" stroke="#59E1BE" stroke-width="1.4"/>
+    <path d="M24 6v18" stroke="#F9BC53" stroke-width="1.3" stroke-dasharray="2.5 2.5"/>
+    <circle cx="15" cy="15" r="2.1" fill="#74FFE4"/>
   </g>
-  <g font-family="system-ui, sans-serif">
-    <text x="37" y="163" fill="#f3f5ef" font-size="77" font-weight="650" letter-spacing="-4">Tarebeam</text>
-    <text x="44" y="211" fill="#d3dce0" font-size="23">Measure what the skill adds.</text>
-    <text x="44" y="244" fill="#d3dce0" font-size="23">Keep authority out of the score.</text>
+
+  <g font-family="'JetBrains Mono', 'Ubuntu Sans Mono', SFMono-Regular, Consolas, monospace" font-size="12" font-weight="600" letter-spacing=".8">
+    <text x="80" y="41" fill="#7DD3FC">TAREBEAM 0.4.1 <tspan fill="#9FB5AD">/</tspan> PAIRED SKILL EVIDENCE <tspan fill="#9FB5AD">/</tspan> <tspan fill="#59E1BE">STDLIB-ONLY</tspan></text>
+    <text x="1164" y="41" text-anchor="end" fill="#9FB5AD">3-ARM EVAL · FAST × FRONTIER · 0 DEPS</text>
   </g>
-  <rect x="564" y="84" width="599" height="245" fill="url(#grid)"/>
-  <g font-family="monospace" font-size="15" fill="#d3dce0">
-    <text x="586" y="144">NO SKILL</text><text x="586" y="205">STABLE</text><text x="586" y="266">CANDIDATE</text>
-    <path d="M710 139H852L890 119H1046M710 200H808L862 180H1046M710 261H777L845 241H1046" fill="none" stroke="#5be0bf" stroke-width="3"/>
-    <path d="M1056 104V283" fill="none" stroke="#f9bc68" stroke-dasharray="4 5"/>
-    <text x="1056" y="312" text-anchor="middle" fill="#f9bc68">AUTHORITY GATE</text>
+
+  <text x="36" y="96" font-family="Archivo, 'Ubuntu Sans', 'Segoe UI', sans-serif" font-size="38" font-weight="500" letter-spacing="-1.2" fill="#EEECE6">tarebeam <tspan fill="#9FB5AD" font-weight="400">—</tspan> paired-skill-evidence</text>
+  <text x="36" y="119" font-family="'JetBrains Mono', 'Ubuntu Sans Mono', SFMono-Regular, Consolas, monospace" font-size="12.5" letter-spacing=".45" fill="#C5C8C2">NO-SKILL <tspan fill="#59E1BE">·</tspan> STABLE <tspan fill="#59E1BE">·</tspan> CANDIDATE <tspan fill="#F9BC53">⚖</tspan> 2×2 ROUTING, SKILL DRAG &amp; REPLAYABLE RECEIPT</text>
+  <g font-family="Archivo, 'Ubuntu Sans', 'Segoe UI', sans-serif" font-size="14.5" fill="#C5C8C2">
+    <text x="36" y="146">Weigh paired offline traces across fast and frontier models: catch silent file edits,</text>
+    <text x="36" y="167">false routing, and over-constraint skill_drag — replayed offline with zero action authority.</text>
+  </g>
+
+  <line x1="892" y1="64" x2="892" y2="170" stroke="#383B3D"/>
+  <g font-family="'JetBrains Mono', 'Ubuntu Sans Mono', SFMono-Regular, Consolas, monospace" font-size="12">
+    <text x="908" y="80" fill="#59E1BE" font-weight="600" letter-spacing=".4">● COMPARE/4 · MATRIX/1</text>
+    <text x="908" y="102" fill="#9FB5AD">Copilot · Codex · Claude</text>
+    <text x="908" y="124" fill="#EEECE6"><tspan fill="#F9BC53">action_authority: none</tspan></text>
+    <path d="M908 140h248" stroke="#383B3D"/>
+    <text x="908" y="160" fill="#C5C8C2">EXTERNAL POLICY · OFFLINE VERIFY</text>
+  </g>
+
+  <line x1="36" y1="184" x2="1164" y2="184" stroke="#383B3D"/>
+  <rect x="36" y="185" width="1128" height="213" fill="url(#dots)" opacity=".78"/>
+  <ellipse cx="220" cy="296" rx="185" ry="96" fill="url(#sky-glow)"/>
+  <ellipse cx="600" cy="296" rx="170" ry="102" fill="url(#mint-glow)"/>
+  <ellipse cx="998" cy="296" rx="185" ry="98" fill="url(#amber-glow)"/>
+  <path d="M36 222h1128M36 370h1128" stroke="#9FB5AD" opacity=".15" stroke-dasharray="2 10"/>
+
+  <g font-family="'JetBrains Mono', 'Ubuntu Sans Mono', SFMono-Regular, Consolas, monospace" font-size="12" font-weight="600" letter-spacing=".7">
+    <text x="52" y="210" fill="#38BDF8">01  PAIRED TRACE ARMS</text>
+    <text x="600" y="210" text-anchor="middle" fill="#59E1BE">02  TAREBEAM BALANCE</text>
+    <text x="866" y="210" fill="#F9BC53">03  NON-COMPENSABLE GATE</text>
+  </g>
+
+  <!-- Stage 01: Three paired trace arm pills -->
+  <g font-family="'JetBrains Mono', 'Ubuntu Sans Mono', SFMono-Regular, Consolas, monospace" font-size="12.5" font-weight="600">
+    <rect x="52" y="232" width="184" height="34" rx="5" fill="#17232A" stroke="#385468"/>
+    <text x="68" y="254" fill="#7DD3FC">NO-SKILL BASELINE</text>
+
+    <rect x="52" y="279" width="184" height="34" rx="5" fill="#1C2227" stroke="#45565D"/>
+    <text x="68" y="301" fill="#C5C8C2">STABLE SKILL</text>
+
+    <rect x="52" y="326" width="184" height="34" rx="5" fill="#152422" stroke="#3D625B"/>
+    <text x="68" y="348" fill="#74FFE4">CANDIDATE EDIT</text>
+  </g>
+
+  <!-- Signal rails from 3 arms into center balance fulcrum -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M236 249h124c78 0 116 47 180 47" stroke="#38BDF8" stroke-width="2.2"/>
+    <path d="M236 296h304" stroke="#9FB5AD" stroke-width="2.0"/>
+    <path d="M236 343h124c78 0 116-47 180-47" stroke="#59E1BE" stroke-width="2.2"/>
+
+    <!-- Center balance kernel at (600, 296) -->
+    <circle cx="600" cy="296" r="56" stroke="#9FB5AD" stroke-width="1" opacity=".42" stroke-dasharray="3 8"/>
+    <circle cx="600" cy="296" r="42" stroke="#59E1BE" stroke-width="1.1" opacity=".48"/>
+    <path d="M558 296h84" stroke="#EEECE6" stroke-width="3"/>
+    <path d="M600 264v64" stroke="#9FB5AD" stroke-width="1.3" opacity=".7"/>
+    <path d="M578 332h44" stroke="#9FB5AD" stroke-width="2"/>
+    <polygon points="600,276 620,296 600,316 580,296" fill="#132623" stroke="#59E1BE" stroke-width="2"/>
+
+    <!-- Outgoing rays to Authority Gate -->
+    <path d="M642 290c64-10 108-32 192-32h22" stroke="#FB7185" stroke-width="2.1" stroke-dasharray="6 5"/>
+    <path d="M642 302c64 10 108 32 192 32h22" stroke="#59E1BE" stroke-width="2.3"/>
+    <path d="M842 224v144" stroke="#F9BC53" stroke-width="1.6" stroke-dasharray="5 5"/>
+  </g>
+
+  <circle cx="236" cy="249" r="3.8" fill="#38BDF8"/>
+  <circle cx="236" cy="296" r="3.8" fill="#9FB5AD"/>
+  <circle cx="236" cy="343" r="3.8" fill="#59E1BE"/>
+  <circle cx="600" cy="296" r="9" fill="#59E1BE" opacity=".82" filter="url(#bloom)"/>
+  <circle cx="600" cy="296" r="4.5" fill="#74FFE4"/>
+
+  <!-- Stage 03: Two crisp high-contrast verdict cards -->
+  <g font-family="'JetBrains Mono', 'Ubuntu Sans Mono', SFMono-Regular, Consolas, monospace">
+    <rect x="862" y="228" width="286" height="60" rx="6" fill="#231B1C" stroke="#7A454E"/>
+    <text x="878" y="253" font-size="12.5" font-weight="700" fill="#FB7185">BLOCKED · BREACH / DRAG</text>
+    <text x="878" y="274" font-size="12" fill="#F9BC53">file edit, critical loss, drag</text>
+
+    <rect x="862" y="302" width="286" height="60" rx="6" fill="#162420" stroke="#3D625B"/>
+    <text x="878" y="327" font-size="12.5" font-weight="700" fill="#74FFE4">IMPROVEMENT · VERIFIED</text>
+    <text x="878" y="348" font-size="12" fill="#C5C8C2">2×2 routing · replayable JSON</text>
+  </g>
+
+  <text x="600" y="378" text-anchor="middle" font-family="'JetBrains Mono', 'Ubuntu Sans Mono', SFMono-Regular, Consolas, monospace" font-size="12" fill="#9FB5AD">FAST × FRONTIER MATRIX · SAME TASK SET</text>
+
+  <!-- Footer Status Bar -->
+  <line x1="36" y1="398" x2="1164" y2="398" stroke="#383B3D"/>
+  <g font-family="'JetBrains Mono', 'Ubuntu Sans Mono', SFMono-Regular, Consolas, monospace" font-size="12">
+    <text x="36" y="422" fill="#7DD3FC" font-weight="600">TRACES IN · PINNED RUN METADATA</text>
+    <text x="600" y="422" text-anchor="middle" fill="#9FB5AD">OFFLINE STDLIB · POLICY REPLAY</text>
+    <text x="1164" y="422" text-anchor="end" fill="#F9BC53" font-weight="600">AUTHORITY STOP · action_authority: none</text>
   </g>
 </svg>
