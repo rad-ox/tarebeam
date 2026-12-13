@@ -14,7 +14,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
     ".gitattributes", ".gitignore", ".github/CODE_OF_CONDUCT.md", ".github/CONTRIBUTING.md",
-    ".github/SECURITY.md", ".github/workflows/ci.yml", "LICENSE", "Makefile", "README.md",
+    ".github/SECURITY.md", ".github/dependabot.yml", ".github/workflows/ci.yml", "LICENSE", "Makefile", "README.md",
     "SKILL.md", "VERSION", "install.sh", "pyproject.toml", "assets/banner.svg", "assets/icon.svg",
     "assets/logo.svg", "assets/social-preview.png", "assets/workflow.svg", "docs/CHANGELOG.md",
     "docs/portfolio-baseline-report.md",

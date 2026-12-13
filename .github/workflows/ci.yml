@@ -4,7 +4,15 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "0 4 * * 1"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "CI depth: auto (diff-driven) or full"
+        type: choice
+        default: auto
+        options: [auto, full]
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -14,7 +22,42 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.detect.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: detect
+        env:
+          MODE: ${{ github.event.inputs.mode || 'auto' }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "schedule" ] || [ "$MODE" = "full" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=""
+          if [ "$EVENT" = "pull_request" ] && [ -n "$PR_BASE" ]; then
+            changed="$(git diff --name-only "$PR_BASE...HEAD" 2>/dev/null || true)"
+          elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            changed="$(git diff --name-only "$PUSH_BEFORE" HEAD 2>/dev/null || true)"
+          fi
+          if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qvE '^(README\.md|LICENSE.*|docs/|assets/|\.github/.*\.md$|\.github/dependabot\.yml$)'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
   verify:
+    needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -24,4 +67,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - run: PYTHONDONTWRITEBYTECODE=1 make ci
+      - name: Docs, SVG & skill fast path
+        if: ${{ needs.scope.outputs.docs_only == 'true' }}
+        run: PYTHONDONTWRITEBYTECODE=1 make check-no-keys check-svg skill-check
+      - name: Run full offline CI suite
+        if: ${{ needs.scope.outputs.docs_only != 'true' }}
+        run: PYTHONDONTWRITEBYTECODE=1 make ci
