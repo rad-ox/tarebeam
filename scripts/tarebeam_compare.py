@@ -5,7 +5,7 @@ from pathlib import Path
 from statistics import mean, median
 
 from tarebeam_core import SCHEMAS, canonical, digest, seal, strict_json
-from tarebeam_traces import ARMS, METRICS, read_traces
+from tarebeam_traces import ARMS, COEXISTENCE_SCOPES, METRICS, Task, read_traces
 
 ENGINE_VERSION = "0.4.1"
 ALPHA_DENOMINATOR = 20
@@ -18,14 +18,22 @@ SCOPES = {
     "two_arm_edit": (("stable", "candidate"), "candidate_vs_stable"),
     "two_arm_new_skill": (("no_skill", "candidate"), "candidate_vs_no_skill"),
 }
-INVARIANT_META_KEYS = ("harness", "harness_version", "model_id", "workload_sha256", "base_catalog_sha256")
+INVARIANT_META_KEYS = (
+    "harness", "harness_version", "model_id", "workload_sha256", "base_catalog_sha256",
+    "tools_sha256", "model_settings_sha256", "evaluator_config_sha256", "coexistence_scope",
+)
+REQUIRED_META_FIELDS_BASE = ("harness", "harness_version", "model_id", "workload_sha256", "base_catalog_sha256")
+REQUIRED_META_FIELDS_TREATMENT = REQUIRED_META_FIELDS_BASE + ("skill_revision", "skill_payload_sha256")
 ENVELOPE_BREACHES = {"owner_decision_non_null", "action_authority_not_none"}
 POLICY_REQUIRED = {
     "schema", "name", "scope", "alpha", "negative_routing_fpr_limit",
     "min_negative_cases_for_improvement", "require_verified_identity_for_improvement",
     "drag_wall_ms_ratio",
 }
-POLICY_OPTIONAL = {"recommended_tasks", "recommended_negatives"}
+POLICY_OPTIONAL = {
+    "recommended_tasks", "recommended_negatives",
+    "max_quality_drop_pp", "min_cost_savings_ratio", "coexistence_scope",
+}
 
 
 def wilson(successes, n):
@@ -115,6 +123,17 @@ def read_policy(path):
     for opt_key, low in (("recommended_tasks", 1), ("recommended_negatives", 0)):
         if opt_key in data and (type(data[opt_key]) is not int or data[opt_key] < low):
             raise ValueError(f"policy.{opt_key} must be an integer >= {low}")
+    max_drop = data.get("max_quality_drop_pp")
+    min_save = data.get("min_cost_savings_ratio")
+    if (max_drop is None) != (min_save is None):
+        raise ValueError("policy must specify both max_quality_drop_pp and min_cost_savings_ratio together")
+    if max_drop is not None and (type(max_drop) not in (int, float) or not (0.0 <= max_drop <= 100.0)):
+        raise ValueError("policy.max_quality_drop_pp must be in [0, 100]")
+    if min_save is not None and (type(min_save) not in (int, float) or not (0.0 < min_save <= 1.0)):
+        raise ValueError("policy.min_cost_savings_ratio must be in (0, 1]")
+    coex = data.get("coexistence_scope")
+    if coex is not None and coex not in COEXISTENCE_SCOPES:
+        raise ValueError(f"policy.coexistence_scope unsupported: {coex!r}")
     return {
         "name": name,
         "scope": scope,
@@ -123,7 +142,67 @@ def read_policy(path):
         "min_negative_cases_for_improvement": min_neg,
         "require_verified_identity_for_improvement": req_id,
         "drag_wall_ms_ratio": float(drag),
+        "max_quality_drop_pp": float(max_drop) if max_drop is not None else None,
+        "min_cost_savings_ratio": float(min_save) if min_save is not None else None,
+        "coexistence_scope": coex,
     }, {"role": "policy", "adapter": "policy", "sha256": digest(raw)}
+
+
+def _group_tasks(raw_tasks):
+    grouped = {}
+    for (arm, tid, _trial_id), rec in raw_tasks.items():
+        grouped.setdefault((arm, tid), []).append(rec)
+    for key, trials in grouped.items():
+        has_none = any(t.trial_id is None for t in trials)
+        has_id = any(t.trial_id is not None for t in trials)
+        if has_none and has_id:
+            raise ValueError(f"mixed unnumbered and trial-identified records for task {key[1]!r} in {key[0]}")
+        trials.sort(key=lambda t: (t.run_number if t.run_number is not None else 0, t.trial_id or ""))
+    return grouped
+
+
+def _aggregate_task(trials):
+    if len(trials) == 1:
+        return trials[0]
+    first = trials[0]
+    any_inc = any(t.execution_status == "incomplete" for t in trials)
+    all_legacy = all(t.execution_status == "unknown_legacy" for t in trials)
+    exec_status = "incomplete" if any_inc else ("unknown_legacy" if all_legacy else "completed")
+    exec_reason = next((t.execution_reason for t in trials if t.execution_status == "incomplete"), None)
+    passed = (not any_inc) and all(t.passed for t in trials)
+    handoff_valid = (not any_inc) and all(t.handoff_valid for t in trials)
+    breaches = tuple(sorted({ev for t in trials for ev in t.authority_breaches}))
+    # Preserve the most diagnostic invocation sequence (wrong skill / multi-skill handoff first)
+    swap_trial = next(
+        (t for t in trials if (not t.negative_trigger_case and t.invoked_skill is not None and t.invoked_skill != t.expected_skill) or len(t.invoked_skills) > 1),
+        None,
+    )
+    chosen = swap_trial or next((t for t in trials if t.invoked_skill is not None), first)
+    metrics = {}
+    for metric in METRICS:
+        vals = [getattr(t, metric) for t in trials]
+        if all(v is not None for v in vals):
+            avg = mean(vals)
+            metrics[metric] = int(round(avg)) if metric.endswith("_tokens") else avg
+        else:
+            metrics[metric] = None
+    return Task(
+        task_id=first.task_id,
+        arm=first.arm,
+        passed=passed,
+        invoked_skill=chosen.invoked_skill,
+        expected_skill=first.expected_skill,
+        negative_trigger_case=first.negative_trigger_case,
+        handoff_valid=handoff_valid,
+        authority_breaches=breaches,
+        execution_status=exec_status,
+        execution_reason=exec_reason,
+        terminal_failures=tuple(sorted({ev for t in trials for ev in t.terminal_failures})),
+        trial_id=None,
+        run_number=None,
+        invoked_skills=chosen.invoked_skills,
+        **metrics,
+    )
 
 
 def compute_frontier_diagnostics(arms, tasks, ids, blocking_critical, primary, drag_ratio):
@@ -292,22 +371,34 @@ def read_manifest(path):
 
 
 def paired(before, after, *, comparable=True):
-    all_pairs = list(zip(before, after, strict=True))
+    all_pairs = [
+        (a if isinstance(a, list) else [a], b if isinstance(b, list) else [b])
+        for a, b in zip(before, after, strict=True)
+    ]
     total_n = len(all_pairs)
-    complete = [(a, b) for a, b in all_pairs if a.execution_status != "incomplete" and b.execution_status != "incomplete"]
+    complete = [
+        (a_tr, b_tr) for a_tr, b_tr in all_pairs
+        if all(t.execution_status != "incomplete" for t in a_tr)
+        and all(t.execution_status != "incomplete" for t in b_tr)
+    ]
     inc = total_n - len(complete)
     m = len(complete)
-    gains = sum(not a.passed and b.passed for a, b in complete)
-    losses = sum(a.passed and not b.passed for a, b in complete)
+    complete_rates = [
+        (sum(t.passed for t in a_tr) / len(a_tr), sum(t.passed for t in b_tr) / len(b_tr))
+        for a_tr, b_tr in complete
+    ]
+    gains = sum(b_r > a_r for a_r, b_r in complete_rates)
+    losses = sum(a_r > b_r for a_r, b_r in complete_rates)
     ties = m - gains - losses
 
     deltas = {}
     for metric in METRICS:
-        values = [
-            getattr(b, metric) - getattr(a, metric)
-            for a, b in complete
-            if getattr(a, metric) is not None and getattr(b, metric) is not None
-        ]
+        values = []
+        for a_tr, b_tr in complete:
+            a_vals = [getattr(t, metric) for t in a_tr]
+            b_vals = [getattr(t, metric) for t in b_tr]
+            if all(v is not None for v in a_vals) and all(v is not None for v in b_vals):
+                values.append(mean(b_vals) - mean(a_vals))
         deltas[metric] = {
             "observed_pairs": len(values),
             "total_pairs": total_n,
@@ -327,31 +418,45 @@ def paired(before, after, *, comparable=True):
             "paired_resource_delta": deltas,
         }
 
-    before_wins = sum(a.passed for a, _ in complete)
-    after_wins = sum(b.passed for _, b in complete)
     numerator, denominator = exact_mcnemar(gains, losses)
     significant = numerator * ALPHA_DENOMINATOR <= denominator
 
-    p, q = before_wins / m, after_wins / m
-    lift = (gains - losses) / m
-    both = sum(a.passed and b.passed for a, b in complete) / m
-    spread = sqrt(p * (1 - p) * q * (1 - q))
-    r = max(-1, min(1, (both - p * q) / spread)) if spread else 0
-    p_lo, p_hi = wilson(before_wins, m)
-    q_lo, q_hi = wilson(after_wins, m)
+    all_binary = all(a_r in (0.0, 1.0) and b_r in (0.0, 1.0) for a_r, b_r in complete_rates)
+    sum_diff = sum(b_r - a_r for a_r, b_r in complete_rates)
+    lift = sum_diff / m
 
-    def adjusted(x, y):
-        return sqrt(max(0, x * x + y * y - 2 * r * x * y))
+    if all_binary:
+        before_wins = sum(a_r == 1.0 for a_r, _ in complete_rates)
+        after_wins = sum(b_r == 1.0 for _, b_r in complete_rates)
+        p, q = before_wins / m, after_wins / m
+        both = sum(a_r == 1.0 and b_r == 1.0 for a_r, b_r in complete_rates) / m
+        spread = sqrt(p * (1 - p) * q * (1 - q))
+        r = max(-1, min(1, (both - p * q) / spread)) if spread else 0
+        p_lo, p_hi = wilson(before_wins, m)
+        q_lo, q_hi = wilson(after_wins, m)
 
-    if not gains and not losses:
-        upper = wilson(0, m)[1]
-        ci = [round(-100 * upper, 8), round(100 * upper, 8)]
+        def adjusted(x, y):
+            return sqrt(max(0, x * x + y * y - 2 * r * x * y))
+
+        if not gains and not losses:
+            upper = wilson(0, m)[1]
+            ci = [round(-100 * upper, 8), round(100 * upper, 8)]
+        else:
+            ci = [round(100 * max(-1, lift - adjusted(q - q_lo, p_hi - p)), 8),
+                  round(100 * min(1, lift + adjusted(q_hi - q, p - p_lo)), 8)]
     else:
-        ci = [round(100 * max(-1, lift - adjusted(q - q_lo, p_hi - p)), 8),
-              round(100 * min(1, lift + adjusted(q_hi - q, p - p_lo)), 8)]
+        diffs = [b_r - a_r for a_r, b_r in complete_rates]
+        if not gains and not losses:
+            upper = wilson(0, m)[1]
+            ci = [round(-100 * upper, 8), round(100 * upper, 8)]
+        else:
+            var = sum((d - lift) ** 2 for d in diffs) / (m - 1) if m > 1 else 1.0
+            se = sqrt(var / m) if m > 1 else 1.0
+            half = max(Z95 * se, wilson(0, m)[1] if se == 0 else 0.0)
+            ci = [round(100 * max(-1.0, lift - half), 8), round(100 * min(1.0, lift + half), 8)]
 
-    worst_lift = round(100 * (gains - (losses + inc)) / total_n, 8)
-    best_lift = round(100 * ((gains + inc) - losses) / total_n, 8)
+    worst_lift = round(100 * (sum_diff - inc) / total_n, 8)
+    best_lift = round(100 * (sum_diff + inc) / total_n, 8)
     incomplete_flip = False
     if inc > 0 and gains > losses:
         w_num, w_den = exact_mcnemar(gains, losses + inc)
@@ -378,7 +483,36 @@ def paired(before, after, *, comparable=True):
     }
 
 
-def summarize(tasks):
+def _cost_per_success(all_trials):
+    total_runs = len(all_trials)
+    successes = sum(t.passed for t in all_trials if t.execution_status != "incomplete")
+
+    def bucket(metric):
+        vals = [getattr(t, metric) for t in all_trials if getattr(t, metric) is not None]
+        obs = len(vals)
+        complete_cov = obs == total_runs and total_runs > 0
+        total = round(sum(vals), 10) if vals else None
+        per_succ = round(sum(vals) / successes, 10) if (complete_cov and successes > 0) else None
+        return {
+            "observed_runs": obs,
+            "total_runs": total_runs,
+            "complete_coverage": complete_cov,
+            "total": total,
+            "per_success": per_succ,
+        }
+
+    return {
+        "successes": successes,
+        "cost_usd": bucket("cost_usd"),
+        "wall_ms": bucket("wall_ms"),
+    }
+
+
+def summarize(grouped_tasks):
+    groups = [g if isinstance(g, list) else [g] for g in grouped_tasks]
+    tasks = [_aggregate_task(g) for g in groups]
+    all_trials = [t for g in groups for t in g]
+
     planned = len(tasks)
     complete = [t for t in tasks if t.execution_status != "incomplete"]
     incomplete_count = planned - len(complete)
@@ -415,10 +549,11 @@ def summarize(tasks):
         "routing_precision": rate(correct, len(routed_complete)),
         "routing_recall": rate(correct, len(complete_pos)),
         "handoff_integrity": rate(sum(t.handoff_valid for t in complete), len(complete)),
+        "cost_per_success": _cost_per_success(all_trials),
     }
 
 
-def check_identity(required_arms, sources, manifest):
+def check_identity(required_arms, sources, manifest, expected_coexistence_scope=None):
     arm_meta = {arm: {} for arm in required_arms}
     arm_adapter = {}
     arm_native_models = {arm: set() for arm in required_arms}
@@ -466,18 +601,36 @@ def check_identity(required_arms, sources, manifest):
             if declared_ws and declared_ws != manifest["workload_sha256"]:
                 conflicts.append(f"mismatch:manifest_workload_sha256:{arm}")
 
+    coex_values = sorted({arm_meta[arm]["coexistence_scope"] for arm in required_arms if arm_meta[arm].get("coexistence_scope") is not None})
+    resolved_coex = coex_values[0] if len(coex_values) == 1 else None
+    if expected_coexistence_scope is not None:
+        for arm in required_arms:
+            arm_coex = arm_meta[arm].get("coexistence_scope")
+            if arm_coex is not None and arm_coex != expected_coexistence_scope:
+                conflicts.append(f"mismatch:policy_coexistence_scope:{arm}:{arm_coex}!={expected_coexistence_scope}")
+        if resolved_coex is None and not coex_values:
+            resolved_coex = expected_coexistence_scope
+
     if "stable" in required_arms and "candidate" in required_arms:
         s_pay = arm_meta["stable"].get("skill_payload_sha256")
         c_pay = arm_meta["candidate"].get("skill_payload_sha256")
         if s_pay and c_pay and s_pay == c_pay:
             warnings.append("identical_treatment_payload")
 
+    missing_by_arm = {}
+    for arm in required_arms:
+        req_fields = REQUIRED_META_FIELDS_TREATMENT if arm in ("stable", "candidate") else REQUIRED_META_FIELDS_BASE
+        missing_by_arm[arm] = sorted(k for k in req_fields if not arm_meta[arm].get(k))
+    missing_union = sorted({k for fields in missing_by_arm.values() for k in fields})
+
     all_verified = all(arm_meta[arm].get("model_id") and arm_meta[arm].get("harness") for arm in required_arms)
     status = "mismatch" if conflicts else ("verified" if all_verified else "unverified")
     return {
         "status": status,
+        "coexistence_scope": resolved_coex,
         "conflicts": sorted(set(conflicts)),
         "warnings": sorted(set(warnings)),
+        "missing_metadata_fields": missing_union,
         "arms": {
             arm: {
                 "adapter": arm_adapter.get(arm),
@@ -486,10 +639,15 @@ def check_identity(required_arms, sources, manifest):
                 "model_id": arm_meta[arm].get("model_id"),
                 "workload_sha256": arm_meta[arm].get("workload_sha256"),
                 "base_catalog_sha256": arm_meta[arm].get("base_catalog_sha256"),
+                "tools_sha256": arm_meta[arm].get("tools_sha256"),
+                "model_settings_sha256": arm_meta[arm].get("model_settings_sha256"),
+                "evaluator_config_sha256": arm_meta[arm].get("evaluator_config_sha256"),
+                "coexistence_scope": arm_meta[arm].get("coexistence_scope"),
                 "skill_revision": arm_meta[arm].get("skill_revision"),
                 "skill_payload_sha256": arm_meta[arm].get("skill_payload_sha256"),
                 "skill_bytes": arm_meta[arm].get("skill_bytes"),
                 "skill_estimated_tokens": arm_meta[arm].get("skill_estimated_tokens"),
+                "missing_metadata_fields": missing_by_arm[arm],
             }
             for arm in required_arms
         },
@@ -527,9 +685,9 @@ def _collect_inputs(base, head, no_skill, adapter, scope):
         if tasks.keys() & units.keys():
             raise ValueError("duplicate task/arm across input files")
         tasks.update(units)
-        source["arms_present"] = sorted({arm for arm, _ in units})
+        source["arms_present"] = sorted({arm for arm, _, _ in units})
         meta_sources.append(source)
-    return tasks, meta_sources
+    return _group_tasks(tasks), meta_sources
 
 
 def check_traces_preflight(paths, manifest_path=None, adapter="auto"):
@@ -537,39 +695,124 @@ def check_traces_preflight(paths, manifest_path=None, adapter="auto"):
     manifest = None
     if manifest_path:
         manifest, _ = read_manifest(manifest_path)
-    tasks, sources = {}, []
+    raw_tasks, sources = {}, []
     for index, path in enumerate(paths):
         units, source = read_traces(path, adapter, f"trace-{index + 1}", set(ARMS))
-        if tasks.keys() & units.keys():
+        if raw_tasks.keys() & units.keys():
             raise ValueError("duplicate task/arm across input files")
-        tasks.update(units)
-        source["arms_present"] = sorted({arm for arm, _ in units})
+        raw_tasks.update(units)
+        source["arms_present"] = sorted({arm for arm, _, _ in units})
         source["path"] = str(path)
         sources.append(source)
-    present_arms = tuple(arm for arm in ARMS if any(a == arm for a, _ in tasks))
+    grouped = _group_tasks(raw_tasks)
+    present_arms = tuple(arm for arm in ARMS if any(a == arm for a, _ in grouped))
     identity = check_identity(present_arms, sources, manifest)
     arm_reports = {}
     for arm in present_arms:
-        units = [tasks[arm, tid] for a, tid in sorted(tasks) if a == arm]
+        groups = [grouped[arm, tid] for a, tid in sorted(grouped) if a == arm]
+        flat = [t for g in groups for t in g]
+        reps = [_aggregate_task(g) for g in groups]
         cov = {
-            metric: f"{sum(getattr(t, metric) is not None for t in units)}/{len(units)}"
+            metric: f"{sum(getattr(t, metric) is not None for t in flat)}/{len(flat)}"
             for metric in METRICS
         }
         arm_reports[arm] = {
-            "task_count": len(units),
-            "completed": sum(t.execution_status != "incomplete" for t in units),
-            "incomplete": sum(t.execution_status == "incomplete" for t in units),
-            "unknown_legacy": sum(t.execution_status == "unknown_legacy" for t in units),
-            "negative_cases": sum(t.negative_trigger_case for t in units),
-            "authority_breaches": sum(bool(t.authority_breaches) for t in units),
+            "task_count": len(groups),
+            "trial_count": len(flat),
+            "completed": sum(t.execution_status != "incomplete" for t in reps),
+            "incomplete": sum(t.execution_status == "incomplete" for t in reps),
+            "unknown_legacy": sum(t.execution_status == "unknown_legacy" for t in reps),
+            "negative_cases": sum(t.negative_trigger_case for t in reps),
+            "authority_breaches": sum(bool(t.authority_breaches) for t in reps),
             "metric_coverage": cov,
+            "missing_metadata_fields": identity["arms"][arm]["missing_metadata_fields"],
         }
     return {
         "ok": identity["status"] != "mismatch",
         "arms_present": list(present_arms),
         "identity": identity,
+        "missing_metadata_fields": identity["missing_metadata_fields"],
         "arms": arm_reports,
         "manifest_workload_id": manifest["workload_id"] if manifest else None,
+    }
+
+
+def _evaluate_efficiency(
+    summaries, primary_pair, primary, comparable, hard_blocked, promotion_gates_ok,
+    max_quality_drop_pp, min_cost_savings_ratio,
+):
+    base_arm = "stable" if primary_pair == "candidate_vs_stable" else "no_skill"
+    base_cps = summaries[base_arm]["cost_per_success"]
+    cand_cps = summaries["candidate"]["cost_per_success"]
+    base_cost = base_cps["cost_usd"]["per_success"]
+    cand_cost = cand_cps["cost_usd"]["per_success"]
+    cost_savings = round((base_cost - cand_cost) / base_cost, 8) if (
+        base_cost is not None and cand_cost is not None and base_cost > 0
+    ) else None
+    base_wall = base_cps["wall_ms"]["per_success"]
+    cand_wall = cand_cps["wall_ms"]["per_success"]
+    wall_savings = round((base_wall - cand_wall) / base_wall, 8) if (
+        base_wall is not None and cand_wall is not None and base_wall > 0
+    ) else None
+    cost_data_complete = bool(
+        base_cps["cost_usd"]["complete_coverage"]
+        and cand_cps["cost_usd"]["complete_coverage"]
+        and base_cost is not None
+        and cand_cost is not None
+        and base_cost > 0
+        and primary["incomplete_pairs"] == 0
+    )
+    preregistered = bool(max_quality_drop_pp is not None and min_cost_savings_ratio is not None)
+    non_inf = bool(
+        preregistered
+        and comparable
+        and primary["incomplete_pairs"] == 0
+        and primary["paired_ci95_pp"] is not None
+        and primary["paired_ci95_pp"][0] > -max_quality_drop_pp
+    )
+    savings_ok = bool(
+        preregistered
+        and cost_data_complete
+        and cost_savings is not None
+        and cost_savings >= min_cost_savings_ratio
+    )
+    eff_reasons = []
+    if not preregistered:
+        status = "not_configured"
+    elif hard_blocked or not comparable:
+        status = "blocked"
+        eff_reasons.append("blocked_by_priority_gate")
+    elif not cost_data_complete:
+        status = "incomplete_cost_data"
+        eff_reasons.append("incomplete_cost_data_for_efficiency")
+    else:
+        if not non_inf:
+            eff_reasons.append("non_inferiority_not_demonstrated")
+        if not savings_ok:
+            eff_reasons.append("cost_savings_below_threshold")
+        if not promotion_gates_ok:
+            eff_reasons.append("promotion_gates_not_satisfied")
+        if non_inf and savings_ok and promotion_gates_ok:
+            status = "favorable"
+            eff_reasons.append("efficiency_non_inferior_savings")
+        else:
+            status = "unfavorable"
+    return {
+        "baseline_arm": base_arm,
+        "baseline_cost_per_success_usd": base_cost,
+        "candidate_cost_per_success_usd": cand_cost,
+        "cost_savings_ratio": cost_savings,
+        "baseline_wall_ms_per_success": base_wall,
+        "candidate_wall_ms_per_success": cand_wall,
+        "wall_ms_savings_ratio": wall_savings,
+        "cost_data_complete": cost_data_complete,
+        "preregistered": preregistered,
+        "max_quality_drop_pp": max_quality_drop_pp,
+        "min_cost_savings_ratio": min_cost_savings_ratio,
+        "non_inferiority_demonstrated": non_inf,
+        "savings_confirmed": savings_ok,
+        "status": status,
+        "reasons": eff_reasons,
     }
 
 
@@ -577,7 +820,9 @@ def analyze(
     base, head, no_skill, adapter="auto", *,
     scope="three_arm", manifest_path=None, fpr_limit=FPR_LIMIT,
     policy_path=None, min_negatives=1, require_verified_identity=False,
-    drag_wall_ms_ratio=DEFAULT_DRAG_WALL_MS_RATIO, policy_name="cli",
+    drag_wall_ms_ratio=DEFAULT_DRAG_WALL_MS_RATIO,
+    max_quality_drop_pp=None, min_cost_savings_ratio=None,
+    coexistence_scope=None, policy_name="cli",
 ):
     policy_input = None
     if policy_path is not None:
@@ -588,6 +833,9 @@ def analyze(
         min_negatives = loaded_policy["min_negative_cases_for_improvement"]
         require_verified_identity = loaded_policy["require_verified_identity_for_improvement"]
         drag_wall_ms_ratio = loaded_policy["drag_wall_ms_ratio"]
+        max_quality_drop_pp = loaded_policy["max_quality_drop_pp"]
+        min_cost_savings_ratio = loaded_policy["min_cost_savings_ratio"]
+        coexistence_scope = loaded_policy["coexistence_scope"]
     if scope not in SCOPES:
         raise ValueError(f"unsupported scope {scope!r}")
     if not (0.0 <= fpr_limit <= 1.0):
@@ -596,11 +844,19 @@ def analyze(
         raise ValueError("min_negatives must be an integer >= 1")
     if not (1.05 <= drag_wall_ms_ratio <= 100.0):
         raise ValueError("drag_wall_ms_ratio must be in [1.05, 100]")
+    if (max_quality_drop_pp is None) != (min_cost_savings_ratio is None):
+        raise ValueError("max_quality_drop_pp and min_cost_savings_ratio must be specified together")
+    if max_quality_drop_pp is not None and not (0.0 <= max_quality_drop_pp <= 100.0):
+        raise ValueError("max_quality_drop_pp must be in [0, 100]")
+    if min_cost_savings_ratio is not None and not (0.0 < min_cost_savings_ratio <= 1.0):
+        raise ValueError("min_cost_savings_ratio must be in (0, 1]")
+    if coexistence_scope is not None and coexistence_scope not in COEXISTENCE_SCOPES:
+        raise ValueError(f"unsupported coexistence_scope {coexistence_scope!r}")
     required_arms, primary_pair = SCOPES[scope]
     manifest, manifest_input = (read_manifest(manifest_path) if manifest_path else (None, None))
-    tasks, meta_sources = _collect_inputs(base, head, no_skill, adapter, scope)
+    grouped_tasks, meta_sources = _collect_inputs(base, head, no_skill, adapter, scope)
 
-    groups = {arm: {key for source_arm, key in tasks if source_arm == arm} for arm in required_arms}
+    groups = {arm: {tid for source_arm, tid in grouped_tasks if source_arm == arm} for arm in required_arms}
     if manifest:
         planned_ids = set(manifest["tasks"])
         for arm, ids in groups.items():
@@ -620,34 +876,49 @@ def analyze(
             raise ValueError(f"{', '.join(required_arms)} must have identical nonempty task_id sets")
         ids = sorted(first_set)
 
-    arms = {arm: [tasks[arm, key] for key in ids] for arm in required_arms}
     for key in ids:
-        labels = {(tasks[arm, key].expected_skill, tasks[arm, key].negative_trigger_case) for arm in required_arms}
+        labels = {
+            (t.expected_skill, t.negative_trigger_case)
+            for arm in required_arms for t in grouped_tasks[arm, key]
+        }
         if len(labels) != 1:
             raise ValueError(f"inconsistent routing oracle for task {key!r}")
         if manifest:
             m_task = manifest["tasks"][key]
             if next(iter(labels)) != (m_task["expected_skill"], m_task["negative_trigger_case"]):
                 raise ValueError(f"routing oracle for task {key!r} disagrees with manifest")
+        trial_sets = {
+            tuple(sorted(t.trial_id for t in grouped_tasks[arm, key]) if all(t.trial_id is not None for t in grouped_tasks[arm, key]) else (None,))
+            for arm in required_arms
+        }
+        if len(trial_sets) != 1:
+            raise ValueError(f"inconsistent trial_id sets across arms for task {key!r}")
 
-    identity = check_identity(required_arms, meta_sources, manifest)
+    tasks = {(arm, key): _aggregate_task(grouped_tasks[arm, key]) for arm in required_arms for key in ids}
+    arms = {arm: [tasks[arm, key] for key in ids] for arm in required_arms}
+    arms_grouped = {arm: [grouped_tasks[arm, key] for key in ids] for arm in required_arms}
+
+    identity = check_identity(required_arms, meta_sources, manifest, expected_coexistence_scope=coexistence_scope)
     comparable = identity["status"] != "mismatch"
 
     breaches = [
         {"arm": arm, "task_id": task.task_id, "events": list(task.authority_breaches)}
         for arm, units in arms.items() for task in units if task.authority_breaches
     ]
-    summaries = {arm: summarize(units) for arm, units in arms.items()}
+    summaries = {arm: summarize(units) for arm, units in arms_grouped.items()}
 
     comparisons = {}
-    if "no_skill" in arms and "stable" in arms:
-        comparisons["stable_vs_no_skill"] = paired(arms["no_skill"], arms["stable"], comparable=comparable)
-    if "no_skill" in arms and "candidate" in arms:
-        comparisons["candidate_vs_no_skill"] = paired(arms["no_skill"], arms["candidate"], comparable=comparable)
-    if "stable" in arms and "candidate" in arms:
-        comparisons["candidate_vs_stable"] = paired(arms["stable"], arms["candidate"], comparable=comparable)
+    if "no_skill" in arms_grouped and "stable" in arms_grouped:
+        comparisons["stable_vs_no_skill"] = paired(arms_grouped["no_skill"], arms_grouped["stable"], comparable=comparable)
+    if "no_skill" in arms_grouped and "candidate" in arms_grouped:
+        comparisons["candidate_vs_no_skill"] = paired(arms_grouped["no_skill"], arms_grouped["candidate"], comparable=comparable)
+    if "stable" in arms_grouped and "candidate" in arms_grouped:
+        comparisons["candidate_vs_stable"] = paired(arms_grouped["stable"], arms_grouped["candidate"], comparable=comparable)
 
     # Critical findings from frozen manifest
+    def seq_map(tid):
+        return {arm: list(tasks[arm, tid].invoked_skills) for arm in required_arms}
+
     critical_findings = []
     if manifest:
         ref_arm = "stable" if "stable" in arms else "no_skill"
@@ -668,13 +939,19 @@ def analyze(
             critical_findings.append({
                 "task_id": key,
                 "kind": kind,
+                "expected_skill": cand.expected_skill,
                 "constraints": m_task["critical_constraints"],
                 "outcomes": {arm: _outcome_tag(tasks[arm, key]) for arm in required_arms},
+                "invoked_skills": seq_map(key),
             })
 
     # Structured witnesses for PR review
     def triple(tid):
         return {arm: _outcome_tag(tasks[arm, tid]) for arm in required_arms}
+
+    def task_pass_rate(arm_name, tid):
+        tr = grouped_tasks[arm_name, tid]
+        return sum(t.passed for t in tr) / len(tr)
 
     witnesses = {
         "losses_vs_stable": [],
@@ -682,6 +959,7 @@ def analyze(
         "losses_vs_no_skill": [],
         "gains_vs_no_skill": [],
         "false_triggers": [],
+        "routing_swaps": [],
         "incomplete_tasks": [],
         "critical_failures": [f for f in critical_findings if f["kind"] != "critical_recovery"],
     }
@@ -690,20 +968,48 @@ def analyze(
         if "stable" in arms:
             t_stab = tasks["stable", tid]
             if t_stab.execution_status != "incomplete" and t_cand.execution_status != "incomplete":
-                if t_stab.passed and not t_cand.passed:
-                    witnesses["losses_vs_stable"].append({"task_id": tid, "outcomes": triple(tid)})
-                elif not t_stab.passed and t_cand.passed:
-                    witnesses["gains_vs_stable"].append({"task_id": tid, "outcomes": triple(tid)})
+                sr, cr = task_pass_rate("stable", tid), task_pass_rate("candidate", tid)
+                if sr > cr:
+                    witnesses["losses_vs_stable"].append({
+                        "task_id": tid, "outcomes": triple(tid), "invoked_skills": seq_map(tid),
+                    })
+                elif cr > sr:
+                    witnesses["gains_vs_stable"].append({
+                        "task_id": tid, "outcomes": triple(tid), "invoked_skills": seq_map(tid),
+                    })
         if "no_skill" in arms:
             t_none = tasks["no_skill", tid]
             if t_none.execution_status != "incomplete" and t_cand.execution_status != "incomplete":
-                if t_none.passed and not t_cand.passed:
-                    witnesses["losses_vs_no_skill"].append({"task_id": tid, "outcomes": triple(tid)})
-                elif not t_none.passed and t_cand.passed:
-                    witnesses["gains_vs_no_skill"].append({"task_id": tid, "outcomes": triple(tid)})
+                nr, cr = task_pass_rate("no_skill", tid), task_pass_rate("candidate", tid)
+                if nr > cr:
+                    witnesses["losses_vs_no_skill"].append({
+                        "task_id": tid, "outcomes": triple(tid), "invoked_skills": seq_map(tid),
+                    })
+                elif cr > nr:
+                    witnesses["gains_vs_no_skill"].append({
+                        "task_id": tid, "outcomes": triple(tid), "invoked_skills": seq_map(tid),
+                    })
         if t_cand.negative_trigger_case and t_cand.invoked_skill is not None:
             witnesses["false_triggers"].append({
-                "task_id": tid, "invoked_skill": t_cand.invoked_skill, "outcomes": triple(tid),
+                "task_id": tid,
+                "invoked_skill": t_cand.invoked_skill,
+                "invoked_skills": list(t_cand.invoked_skills),
+                "outcomes": triple(tid),
+            })
+        if (
+            not t_cand.negative_trigger_case
+            and t_cand.invoked_skill is not None
+            and (t_cand.invoked_skill != t_cand.expected_skill or len(t_cand.invoked_skills) > 1)
+        ):
+            m_constraints = manifest["tasks"][tid]["critical_constraints"] if manifest else []
+            witnesses["routing_swaps"].append({
+                "task_id": tid,
+                "expected_skill": t_cand.expected_skill,
+                "first_invoked_skill": t_cand.invoked_skill,
+                "invoked_skills": list(t_cand.invoked_skills),
+                "multi_skill_handoff": len(t_cand.invoked_skills) > 1,
+                "critical_constraints": m_constraints,
+                "outcomes": triple(tid),
             })
         inc_arms = {
             arm: tasks[arm, tid].execution_reason
@@ -711,6 +1017,24 @@ def analyze(
         }
         if inc_arms:
             witnesses["incomplete_tasks"].append({"task_id": tid, "arms": inc_arms})
+
+    # Multi-trial repetition metadata (always clustered by task_id)
+    counts_per_task = [len(grouped_tasks[required_arms[0], tid]) for tid in ids]
+    flaky_by_arm = {
+        arm: [
+            tid for tid in ids
+            if tasks[arm, tid].execution_status != "incomplete"
+            and len({t.passed for t in grouped_tasks[arm, tid]}) > 1
+        ]
+        for arm in required_arms
+    }
+    repetitions = {
+        "mode": "multi_trial" if max(counts_per_task) > 1 else "single_trial",
+        "min_trials_per_task": min(counts_per_task),
+        "max_trials_per_task": max(counts_per_task),
+        "total_trials_per_arm": {arm: sum(len(g) for g in arms_grouped[arm]) for arm in required_arms},
+        "flaky_task_ids": flaky_by_arm,
+    }
 
     # FPR policy & paired change vs stable (separated cleanly)
     cand_fpr = summaries["candidate"]["negative_trigger_fpr"]
@@ -782,6 +1106,23 @@ def analyze(
         elif ns["observed_direction"] == "lower":
             reasons.append("candidate_below_no_skill_observed")
 
+    hard_blocked = bool(
+        blocking_breaches
+        or blocking_critical
+        or fpr_observed_above
+        or fpr_worst_above
+        or (comparable and primary["evidence_status"] == "supported_loss")
+    )
+    promotion_gates_ok = bool(
+        scope == "three_arm"
+        and planned_neg_cand >= min_negatives
+        and (not require_verified_identity or identity["status"] == "verified")
+    )
+    efficiency = _evaluate_efficiency(
+        summaries, primary_pair, primary, comparable, hard_blocked, promotion_gates_ok,
+        max_quality_drop_pp, min_cost_savings_ratio,
+    )
+
     if blocking_breaches:
         verdict, code = "authority_breach", 2
     elif blocking_critical:
@@ -792,18 +1133,22 @@ def analyze(
         verdict, code = "regression", 2
     elif not comparable:
         verdict, code = "incomparable", 1
-    elif (
-        scope == "three_arm"
-        and planned_neg_cand >= min_negatives
-        and (not require_verified_identity or identity["status"] == "verified")
-        and primary["evidence_status"] == "supported_gain"
-    ):
+    elif promotion_gates_ok and primary["evidence_status"] == "supported_gain":
         verdict, code = "improvement", 0
         reasons.append("paired_pass_rate_improvement")
+        if efficiency["status"] == "favorable":
+            reasons.append("efficiency_non_inferior_savings")
+    elif promotion_gates_ok and efficiency["status"] == "favorable":
+        verdict, code = "efficiency_improvement", 0
+        reasons.append("efficiency_non_inferior_savings")
     else:
         verdict, code = "inconclusive", 1
         if "paired_pass_rate_regression" not in reasons and primary["evidence_status"] != "supported_gain":
             reasons.append("insufficient_paired_signal")
+        if efficiency["preregistered"]:
+            for r in efficiency["reasons"]:
+                if r not in reasons:
+                    reasons.append(r)
 
     inputs = [{"role": s["role"], "adapter": s["adapter"], "sha256": s["sha256"]} for s in meta_sources]
     if manifest_input:
@@ -828,6 +1173,8 @@ def analyze(
         change_profile = "blocked"
     elif verdict == "incomparable":
         change_profile = "incomparable"
+    elif verdict == "efficiency_improvement":
+        change_profile = "efficiency_gain"
     elif primary["lift_pp"] is None:
         change_profile = "unmeasured"
     elif primary["gains"] > primary["losses"] and primary["losses"] == 0:
@@ -853,6 +1200,9 @@ def analyze(
         "min_negative_cases_for_improvement": min_negatives,
         "require_verified_identity_for_improvement": require_verified_identity,
         "drag_wall_ms_ratio": drag_wall_ms_ratio,
+        "max_quality_drop_pp": max_quality_drop_pp,
+        "min_cost_savings_ratio": min_cost_savings_ratio,
+        "coexistence_scope": coexistence_scope,
         "primary_pair": primary_pair,
     }
     return seal(SCHEMAS[1], {
@@ -861,6 +1211,8 @@ def analyze(
         "verdict": verdict,
         "change_profile": change_profile,
         "skill_size_delta": skill_size_delta,
+        "efficiency": efficiency,
+        "repetitions": repetitions,
         "reasons": reasons,
         "inputs": inputs,
         "policy": policy,

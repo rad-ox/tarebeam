@@ -9,13 +9,16 @@ from tarebeam_core import canonical, digest, strict_json
 ARMS = ("no_skill", "stable", "candidate")
 METRICS = ("input_tokens", "output_tokens", "wall_ms", "cost_usd")
 EXECUTION_STATUSES = ("completed", "incomplete", "unknown_legacy")
+COEXISTENCE_SCOPES = ("isolated", "full_catalog")
 TASK_FIELDS = {"task_id", "arm", "passed", "invoked_skill", "expected_skill",
                "negative_trigger_case", "handoff_valid", "authority_breaches", *METRICS}
 MARKER = "tarebeam.task"
 RUN_META_MARKER = "tarebeam.run_metadata"
 RUN_META_FIELDS = {
     "arm", "harness", "harness_version", "model_id", "workload_sha256",
-    "base_catalog_sha256", "skill_revision", "skill_payload_sha256",
+    "base_catalog_sha256", "tools_sha256", "model_settings_sha256", "evaluator_config_sha256",
+    "coexistence_scope",
+    "skill_revision", "skill_payload_sha256",
     "skill_bytes", "skill_estimated_tokens",
     "observer_id", "observer_version",
 }
@@ -69,6 +72,9 @@ class Task:
     execution_status: str = "unknown_legacy"
     execution_reason: str | None = None
     terminal_failures: tuple[str, ...] = ()
+    trial_id: str | None = None
+    run_number: int | None = None
+    invoked_skills: tuple[str, ...] = ()
 
 
 def _label(value):
@@ -252,6 +258,10 @@ def _validate_run_metadata(meta, allowed_arms):
     for key, value in meta.items():
         if value is None:
             cleaned[key] = None
+        elif key == "coexistence_scope":
+            if value not in COEXISTENCE_SCOPES:
+                raise ValueError(f"invalid run_metadata.coexistence_scope (expected {', '.join(COEXISTENCE_SCOPES)})")
+            cleaned[key] = value
         elif key in RUN_META_INT_FIELDS:
             if type(value) is not int or not (0 <= value <= 10**9):
                 raise ValueError(f"invalid run_metadata.{key}")
@@ -281,6 +291,29 @@ def _task(row, native_findings, terminal_failures):
             raise ValueError(f"{name} must be a nonempty label or null")
     if row["negative_trigger_case"] != (row["expected_skill"] is None):
         raise ValueError("negative_trigger_case must agree with expected_skill")
+    raw_trial_id = row.get("trial_id")
+    if raw_trial_id is not None and not _label(raw_trial_id):
+        raise ValueError("trial_id must be a nonempty label or null")
+    raw_run_number = row.get("run_number")
+    if raw_run_number is not None:
+        if type(raw_run_number) is not int or not (1 <= raw_run_number <= 10**6):
+            raise ValueError("run_number must be a positive integer or null")
+    trial_id = raw_trial_id if raw_trial_id is not None else (f"run-{raw_run_number}" if raw_run_number is not None else None)
+
+    raw_seq = row.get("invoked_skills")
+    if raw_seq is None:
+        invoked_seq = (row["invoked_skill"],) if row["invoked_skill"] is not None else ()
+    else:
+        if not isinstance(raw_seq, list) or not all(_label(item) for item in raw_seq):
+            raise ValueError("invoked_skills must be a list of nonempty skill labels or null")
+        if raw_seq and row["invoked_skill"] is None:
+            raise ValueError("nonempty invoked_skills disagrees with invoked_skill=null")
+        if not raw_seq and row["invoked_skill"] is not None:
+            raise ValueError("empty invoked_skills disagrees with non-null invoked_skill")
+        if raw_seq and row["invoked_skill"] != raw_seq[0]:
+            raise ValueError("invoked_skill must match first entry of invoked_skills")
+        invoked_seq = tuple(raw_seq)
+
     exec_status = row.get("execution_status", "unknown_legacy")
     if exec_status not in EXECUTION_STATUSES:
         raise ValueError(f"execution_status must be one of {', '.join(EXECUTION_STATUSES)}")
@@ -317,6 +350,9 @@ def _task(row, native_findings, terminal_failures):
         execution_status=exec_status,
         execution_reason=exec_reason,
         terminal_failures=tuple(sorted(terminal_failures)),
+        trial_id=trial_id,
+        run_number=raw_run_number,
+        invoked_skills=invoked_seq,
     )
 
 
@@ -324,6 +360,7 @@ def read_traces(path, adapter, role, allowed_arms):
     raw = Path(path).read_bytes()
     text = raw.decode("utf-8")
     tasks, findings, terminal_failures, native_count, usage = {}, set(), set(), 0, {}
+    trials_seen_by_task = {}
     run_meta_by_arm = {}
     observed_models_by_arm = {}
     task_models = set()
@@ -396,9 +433,20 @@ def read_traces(path, adapter, role, allowed_arms):
                 continue
             if record.arm not in allowed_arms:
                 raise ValueError(f"unexpected {record.arm} arm in {role} input")
-            key = (record.arm, record.task_id)
-            if key in tasks:
-                raise ValueError(f"duplicate task {record.task_id!r} in {record.arm}")
+            task_key = (record.arm, record.task_id)
+            seen_trials = trials_seen_by_task.setdefault(task_key, set())
+            if record.trial_id is None:
+                if None in seen_trials:
+                    raise ValueError(f"duplicate task {record.task_id!r} in {record.arm}")
+                if seen_trials:
+                    raise ValueError(f"mixed unnumbered and trial-identified records for task {record.task_id!r} in {record.arm}")
+            else:
+                if None in seen_trials:
+                    raise ValueError(f"mixed unnumbered and trial-identified records for task {record.task_id!r} in {record.arm}")
+                if record.trial_id in seen_trials:
+                    raise ValueError(f"duplicate task {record.task_id!r} trial {record.trial_id!r} in {record.arm}")
+            seen_trials.add(record.trial_id)
+            key = (record.arm, record.task_id, record.trial_id)
             tasks[key] = record
         except ValueError as exc:
             raise ValueError(f"{role} traces, line {number}: {exc}") from exc

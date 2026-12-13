@@ -1,0 +1,32 @@
+name: Tarebeam Skill Check
+
+on:
+  pull_request:
+    paths:
+      - "**/SKILL.md"
+      - "skills/**"
+
+permissions:
+  contents: read
+
+jobs:
+  skill-inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Pin rad-ox/tarebeam to a release commit SHA in production.
+      - uses: rad-ox/tarebeam@main
+        with:
+          command: inspect
+          paths: skills
+          mode: shadow
+          write-summary: "true"
+      # Optional: compare captured paired traces on PRs with eval artifacts:
+      # - uses: rad-ox/tarebeam@main
+      #   with:
+      #     command: compare
+      #     base-traces: traces/stable.jsonl
+      #     head-traces: traces/candidate.jsonl
+      #     no-skill-traces: traces/no-skill.jsonl
+      #     policy: examples/policies/standard.policy.json
+      #     mode: gate

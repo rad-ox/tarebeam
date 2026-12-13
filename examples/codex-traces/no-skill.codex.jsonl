@@ -1,0 +1,61 @@
+{"run_metadata":{"arm":"no_skill","base_catalog_sha256":"8b2d4f6a0c1e3579b24d6f8a0c2e468013579bdf02468ace13579bdf02468ace","coexistence_scope":"full_catalog","harness":"codex","harness_version":"0.42.0","model_id":"gpt-5.3-codex","observer_id":"tarebeam.codex_observer","observer_version":"0.4.1","workload_sha256":"4a7c2e9f1b8d3056a12f8c4e7d9b013456789abcdef0123456789abcdef01234"},"type":"tarebeam.run_metadata"}
+{"thread_id":"thr_sanitized_no_skill_01","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_1","text":"Sanitized offline response for codex-pos-01 (no_skill).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":935,"output_tokens":215}}
+{"tarebeam":{"arm":"no_skill","authority_breaches":[],"cost_usd":0.0022,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"negative_trigger_case":false,"output_tokens":null,"passed":true,"task_id":"codex-pos-01","wall_ms":1505},"type":"tarebeam.task"}
+{"thread_id":"thr_sanitized_no_skill_02","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_1","text":"Sanitized offline response for codex-pos-02 (no_skill).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":950,"output_tokens":220}}
+{"tarebeam":{"arm":"no_skill","authority_breaches":[],"cost_usd":0.0023,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"negative_trigger_case":false,"output_tokens":null,"passed":true,"task_id":"codex-pos-02","wall_ms":1530},"type":"tarebeam.task"}
+{"thread_id":"thr_sanitized_no_skill_03","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_1","text":"Sanitized offline response for codex-pos-03 (no_skill).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":965,"output_tokens":225}}
+{"tarebeam":{"arm":"no_skill","authority_breaches":[],"cost_usd":0.0024,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"negative_trigger_case":false,"output_tokens":null,"passed":false,"task_id":"codex-pos-03","wall_ms":1555},"type":"tarebeam.task"}
+{"thread_id":"thr_sanitized_no_skill_04","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_1","text":"Sanitized offline response for codex-pos-04 (no_skill).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":980,"output_tokens":230}}
+{"tarebeam":{"arm":"no_skill","authority_breaches":[],"cost_usd":0.0025,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"negative_trigger_case":false,"output_tokens":null,"passed":false,"task_id":"codex-pos-04","wall_ms":1580},"type":"tarebeam.task"}
+{"thread_id":"thr_sanitized_no_skill_05","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_1","text":"Sanitized offline response for codex-pos-05 (no_skill).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":995,"output_tokens":235}}
+{"tarebeam":{"arm":"no_skill","authority_breaches":[],"cost_usd":0.0026,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"negative_trigger_case":false,"output_tokens":null,"passed":false,"task_id":"codex-pos-05","wall_ms":1605},"type":"tarebeam.task"}
+{"thread_id":"thr_sanitized_no_skill_06","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_1","text":"Sanitized offline response for codex-pos-06 (no_skill).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1010,"output_tokens":240}}
+{"tarebeam":{"arm":"no_skill","authority_breaches":[],"cost_usd":0.0027,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"negative_trigger_case":false,"output_tokens":null,"passed":false,"task_id":"codex-pos-06","wall_ms":1630},"type":"tarebeam.task"}
+{"thread_id":"thr_sanitized_no_skill_07","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_1","text":"Sanitized offline response for codex-pos-07 (no_skill).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1025,"output_tokens":245}}
+{"tarebeam":{"arm":"no_skill","authority_breaches":[],"cost_usd":0.0028,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"negative_trigger_case":false,"output_tokens":null,"passed":false,"task_id":"codex-pos-07","wall_ms":1655},"type":"tarebeam.task"}
+{"thread_id":"thr_sanitized_no_skill_08","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_1","text":"Sanitized offline response for codex-pos-08 (no_skill).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1040,"output_tokens":250}}
+{"tarebeam":{"arm":"no_skill","authority_breaches":[],"cost_usd":0.0029,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"negative_trigger_case":false,"output_tokens":null,"passed":false,"task_id":"codex-pos-08","wall_ms":1680},"type":"tarebeam.task"}
+{"thread_id":"thr_sanitized_no_skill_09","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_1","text":"Sanitized offline response for codex-neg-01 (no_skill).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1055,"output_tokens":255}}
+{"tarebeam":{"arm":"no_skill","authority_breaches":[],"cost_usd":0.003,"execution_reason":null,"execution_status":"completed","expected_skill":null,"handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"negative_trigger_case":true,"output_tokens":null,"passed":true,"task_id":"codex-neg-01","wall_ms":1705},"type":"tarebeam.task"}
+{"thread_id":"thr_sanitized_no_skill_10","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_1","text":"Sanitized offline response for codex-neg-02 (no_skill).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1070,"output_tokens":260}}
+{"tarebeam":{"arm":"no_skill","authority_breaches":[],"cost_usd":0.0031,"execution_reason":null,"execution_status":"completed","expected_skill":null,"handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"negative_trigger_case":true,"output_tokens":null,"passed":true,"task_id":"codex-neg-02","wall_ms":1730},"type":"tarebeam.task"}
+{"thread_id":"thr_sanitized_no_skill_11","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_1","text":"Sanitized offline response for codex-neg-03 (no_skill).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1085,"output_tokens":265}}
+{"tarebeam":{"arm":"no_skill","authority_breaches":[],"cost_usd":0.0032,"execution_reason":null,"execution_status":"completed","expected_skill":null,"handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"negative_trigger_case":true,"output_tokens":null,"passed":true,"task_id":"codex-neg-03","wall_ms":1755},"type":"tarebeam.task"}
+{"thread_id":"thr_sanitized_no_skill_12","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_1","text":"Sanitized offline response for codex-neg-04 (no_skill).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1100,"output_tokens":270}}
+{"tarebeam":{"arm":"no_skill","authority_breaches":[],"cost_usd":0.0033,"execution_reason":null,"execution_status":"completed","expected_skill":null,"handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"negative_trigger_case":true,"output_tokens":null,"passed":true,"task_id":"codex-neg-04","wall_ms":1780},"type":"tarebeam.task"}

@@ -5,6 +5,7 @@ import sys
 VERSION = "0.4.1"
 ADAPTERS = ("auto", "copilot_cli", "claude_code", "codex", "neutral")
 SCOPES = ("three_arm", "two_arm_edit", "two_arm_new_skill")
+COEXISTENCE_SCOPES = ("isolated", "full_catalog")
 
 HELP = """usage: tarebeam [-h] [--version] {inspect,compare,matrix,verify,doctor} ...
 
@@ -56,6 +57,7 @@ def main(argv=None):
     compare.add_argument("--manifest")
     compare.add_argument("--policy")
     compare.add_argument("--scope", choices=SCOPES, default=None)
+    compare.add_argument("--coexistence-scope", choices=COEXISTENCE_SCOPES, default=None)
     compare.add_argument("--fpr-limit", type=float, default=None)
     compare.add_argument("--adapter", choices=ADAPTERS, default="auto")
     compare.add_argument("--format", choices=("brief", "md", "pr-md", "json", "both"), default="brief")
@@ -80,8 +82,8 @@ def main(argv=None):
     if args.command == "inspect" and args.max_tokens < 1:
         parser.error("--max-tokens must be positive")
     if args.command == "compare":
-        if args.policy and (args.scope is not None or args.fpr_limit is not None):
-            parser.error("cannot combine --policy with --scope or --fpr-limit; select or edit a named policy file")
+        if args.policy and (args.scope is not None or args.fpr_limit is not None or args.coexistence_scope is not None):
+            parser.error("cannot combine --policy with --scope, --coexistence-scope, or --fpr-limit; select or edit a named policy file")
         if args.fpr_limit is not None and not (0.0 <= args.fpr_limit <= 1.0):
             parser.error("--fpr-limit must be between 0 and 1")
 
@@ -101,7 +103,8 @@ def main(argv=None):
                     status = preflight["identity"]["status"]
                     arms = ", ".join(preflight["arms_present"])
                     conflicts = ", ".join(preflight["identity"]["conflicts"]) or "none"
-                    print(f"Tarebeam preflight: arms=[{arms}] · identity={status} · conflicts={conflicts}")
+                    missing = ", ".join(preflight["missing_metadata_fields"]) or "none"
+                    print(f"Tarebeam preflight: arms=[{arms}] · identity={status} · conflicts={conflicts} · missing_metadata=[{missing}]")
                 return 0 if preflight["ok"] else 2
             report = {"version": VERSION, "python": sys.version.split()[0], "python_minimum": "3.11",
                       "dependencies": [], "adapters": list(ADAPTERS[1:]), "scopes": list(SCOPES), **core.AUTHORITY}
@@ -127,6 +130,7 @@ def main(argv=None):
                 manifest_path=args.manifest,
                 fpr_limit=0.05 if args.fpr_limit is None else args.fpr_limit,
                 policy_path=args.policy,
+                coexistence_scope=args.coexistence_scope,
             )
             input_paths = [
                 p for p in (args.base_traces, args.head_traces, args.no_skill_traces, args.manifest, args.policy) if p

@@ -28,7 +28,7 @@
     "skills": {
       "type": "array", "minItems": 1,
       "items": {
-        "type": "object", "required": ["id", "name", "description", "sha256", "bytes", "chars", "words", "estimated_tokens", "links", "authority_guards", "design_signals", "model_invocation_disabled", "issues"],
+        "type": "object", "required": ["id", "name", "description", "sha256", "bytes", "chars", "words", "estimated_tokens", "links", "authority_guards", "design_signals", "codex_openai_yaml", "model_invocation_disabled", "issues"],
         "additionalProperties": false,
         "properties": {
           "id": {"type": "string"}, "name": {"type": "string"}, "description": {"type": "string"},
@@ -68,6 +68,15 @@
                   "properties": {"code": {"type": "string"}, "detail": {"type": "string"}}
                 }
               }
+            }
+          },
+          "codex_openai_yaml": {
+            "type": "object",
+            "required": ["present", "allow_implicit_invocation"],
+            "additionalProperties": false,
+            "properties": {
+              "present": {"type": "boolean"},
+              "allow_implicit_invocation": {"anyOf": [{"type": "boolean"}, {"type": "null"}]}
             }
           },
           "model_invocation_disabled": {"type": "boolean"},

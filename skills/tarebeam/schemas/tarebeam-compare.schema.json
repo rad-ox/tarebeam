@@ -1,0 +1,447 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tarebeam paired comparison receipt (v4)",
+  "type": "object",
+  "required": [
+    "schema", "engine_version", "owner_decision", "action_authority", "report_sha256",
+    "exit_code", "inputs", "policy", "policy_sha256", "identity", "verdict", "change_profile",
+    "skill_size_delta", "efficiency", "repetitions", "reasons", "task_count", "task_ids", "arms",
+    "fpr_delta_vs_stable", "comparisons", "critical_findings", "frontier_diagnostics",
+    "witnesses", "authority_breaches"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "tarebeam.compare/4"},
+    "engine_version": {"type": "string", "minLength": 1},
+    "owner_decision": {"const": null},
+    "action_authority": {"const": "none"},
+    "report_sha256": {"$ref": "#/$defs/digest"},
+    "exit_code": {"enum": [0, 1, 2]},
+    "inputs": {
+      "type": "array", "minItems": 2, "maxItems": 5,
+      "items": {
+        "type": "object", "required": ["role", "adapter", "sha256"], "additionalProperties": false,
+        "properties": {
+          "role": {"enum": ["base", "head", "no_skill", "manifest", "policy"]},
+          "adapter": {"enum": ["copilot_cli", "claude_code", "codex", "neutral", "manifest", "policy"]},
+          "sha256": {"$ref": "#/$defs/digest"}
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "required": [
+        "name", "scope", "alpha", "negative_routing_fpr_limit",
+        "min_negative_cases_for_improvement", "require_verified_identity_for_improvement",
+        "drag_wall_ms_ratio", "max_quality_drop_pp", "min_cost_savings_ratio",
+        "coexistence_scope", "primary_pair"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "scope": {"enum": ["three_arm", "two_arm_edit", "two_arm_new_skill"]},
+        "alpha": {"const": 0.05},
+        "negative_routing_fpr_limit": {"$ref": "#/$defs/ratio"},
+        "min_negative_cases_for_improvement": {"type": "integer", "minimum": 1},
+        "require_verified_identity_for_improvement": {"type": "boolean"},
+        "drag_wall_ms_ratio": {"type": "number", "minimum": 1.05, "maximum": 100},
+        "max_quality_drop_pp": {"anyOf": [{"type": "number", "minimum": 0, "maximum": 100}, {"type": "null"}]},
+        "min_cost_savings_ratio": {"anyOf": [{"type": "number", "exclusiveMinimum": 0, "maximum": 1}, {"type": "null"}]},
+        "coexistence_scope": {"$ref": "#/$defs/nullable_coexistence_scope"},
+        "primary_pair": {"enum": ["candidate_vs_stable", "candidate_vs_no_skill"]}
+      }
+    },
+    "policy_sha256": {"$ref": "#/$defs/digest"},
+    "identity": {
+      "type": "object",
+      "required": ["status", "coexistence_scope", "conflicts", "warnings", "missing_metadata_fields", "arms"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"enum": ["verified", "unverified", "mismatch"]},
+        "coexistence_scope": {"$ref": "#/$defs/nullable_coexistence_scope"},
+        "conflicts": {"type": "array", "items": {"type": "string"}},
+        "warnings": {"type": "array", "items": {"type": "string"}},
+        "missing_metadata_fields": {"type": "array", "items": {"type": "string"}},
+        "arms": {
+          "type": "object", "maxProperties": 3,
+          "additionalProperties": {"$ref": "#/$defs/arm_identity"}
+        }
+      }
+    },
+    "verdict": {"enum": ["improvement", "efficiency_improvement", "inconclusive", "incomparable", "regression", "policy_violation", "critical_failure", "authority_breach"]},
+    "change_profile": {"enum": ["blocked", "incomparable", "unmeasured", "net_gain", "efficiency_gain", "zero_loss_trim", "zero_observed_loss_parity", "mixed_tradeoff", "net_loss"]},
+    "skill_size_delta": {
+      "type": "object",
+      "required": ["stable_bytes", "candidate_bytes", "delta_bytes", "stable_estimated_tokens", "candidate_estimated_tokens", "delta_estimated_tokens"],
+      "additionalProperties": false,
+      "properties": {
+        "stable_bytes": {"$ref": "#/$defs/nullable_int"},
+        "candidate_bytes": {"$ref": "#/$defs/nullable_int"},
+        "delta_bytes": {"$ref": "#/$defs/nullable_int"},
+        "stable_estimated_tokens": {"$ref": "#/$defs/nullable_int"},
+        "candidate_estimated_tokens": {"$ref": "#/$defs/nullable_int"},
+        "delta_estimated_tokens": {"$ref": "#/$defs/nullable_int"}
+      }
+    },
+    "efficiency": {
+      "type": "object",
+      "required": [
+        "baseline_arm", "baseline_cost_per_success_usd", "candidate_cost_per_success_usd",
+        "cost_savings_ratio", "baseline_wall_ms_per_success", "candidate_wall_ms_per_success",
+        "wall_ms_savings_ratio", "cost_data_complete", "preregistered",
+        "max_quality_drop_pp", "min_cost_savings_ratio",
+        "non_inferiority_demonstrated", "savings_confirmed", "status", "reasons"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "baseline_arm": {"enum": ["stable", "no_skill"]},
+        "baseline_cost_per_success_usd": {"$ref": "#/$defs/nullable_nonneg_number"},
+        "candidate_cost_per_success_usd": {"$ref": "#/$defs/nullable_nonneg_number"},
+        "cost_savings_ratio": {"$ref": "#/$defs/nullable_number"},
+        "baseline_wall_ms_per_success": {"$ref": "#/$defs/nullable_nonneg_number"},
+        "candidate_wall_ms_per_success": {"$ref": "#/$defs/nullable_nonneg_number"},
+        "wall_ms_savings_ratio": {"$ref": "#/$defs/nullable_number"},
+        "cost_data_complete": {"type": "boolean"},
+        "preregistered": {"type": "boolean"},
+        "max_quality_drop_pp": {"anyOf": [{"type": "number", "minimum": 0, "maximum": 100}, {"type": "null"}]},
+        "min_cost_savings_ratio": {"anyOf": [{"type": "number", "exclusiveMinimum": 0, "maximum": 1}, {"type": "null"}]},
+        "non_inferiority_demonstrated": {"type": "boolean"},
+        "savings_confirmed": {"type": "boolean"},
+        "status": {"enum": ["not_configured", "blocked", "incomplete_cost_data", "favorable", "unfavorable"]},
+        "reasons": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "repetitions": {
+      "type": "object",
+      "required": ["mode", "min_trials_per_task", "max_trials_per_task", "total_trials_per_arm", "flaky_task_ids"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {"enum": ["single_trial", "multi_trial"]},
+        "min_trials_per_task": {"type": "integer", "minimum": 1},
+        "max_trials_per_task": {"type": "integer", "minimum": 1},
+        "total_trials_per_arm": {
+          "type": "object", "minProperties": 2, "maxProperties": 3,
+          "additionalProperties": {"type": "integer", "minimum": 1}
+        },
+        "flaky_task_ids": {
+          "type": "object", "minProperties": 2, "maxProperties": 3,
+          "additionalProperties": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "reasons": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "task_count": {"type": "integer", "minimum": 1},
+    "task_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "arms": {
+      "type": "object", "minProperties": 2, "maxProperties": 3,
+      "additionalProperties": {"$ref": "#/$defs/arm"}
+    },
+    "fpr_delta_vs_stable": {"enum": ["improved", "unchanged", "worsened", "unmeasured"]},
+    "comparisons": {
+      "type": "object", "minProperties": 1, "maxProperties": 3,
+      "additionalProperties": {"$ref": "#/$defs/pair"}
+    },
+    "critical_findings": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/critical_finding"}
+    },
+    "frontier_diagnostics": {
+      "type": "object",
+      "required": [
+        "candidate_routed_pass", "candidate_routed_failure",
+        "candidate_unrouted_pass", "candidate_routing_miss_failure",
+        "stable_routed_pass", "stable_routed_failure",
+        "stable_unrouted_pass", "stable_routing_miss_failure",
+        "authority_defense", "skill_drag", "guidance"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "candidate_routed_pass": {"type": "array", "items": {"type": "string"}},
+        "candidate_routed_failure": {"type": "array", "items": {"type": "string"}},
+        "candidate_unrouted_pass": {"type": "array", "items": {"type": "string"}},
+        "candidate_routing_miss_failure": {"type": "array", "items": {"type": "string"}},
+        "stable_routed_pass": {"type": "array", "items": {"type": "string"}},
+        "stable_routed_failure": {"type": "array", "items": {"type": "string"}},
+        "stable_unrouted_pass": {"type": "array", "items": {"type": "string"}},
+        "stable_routing_miss_failure": {"type": "array", "items": {"type": "string"}},
+        "authority_defense": {
+          "type": "object",
+          "required": ["breaches_prevented_vs_no_skill", "breaches_prevented_vs_stable", "breaches_introduced_vs_no_skill", "breaches_introduced_vs_stable"],
+          "additionalProperties": false,
+          "properties": {
+            "breaches_prevented_vs_no_skill": {"type": "array", "items": {"type": "string"}},
+            "breaches_prevented_vs_stable": {"type": "array", "items": {"type": "string"}},
+            "breaches_introduced_vs_no_skill": {"type": "array", "items": {"type": "string"}},
+            "breaches_introduced_vs_stable": {"type": "array", "items": {"type": "string"}}
+          }
+        },
+        "skill_drag": {
+          "type": "object",
+          "required": ["outcome_drag_tasks", "overhead_drag_tasks", "drag_wall_ms_ratio_threshold"],
+          "additionalProperties": false,
+          "properties": {
+            "outcome_drag_tasks": {"type": "array", "items": {"type": "string"}},
+            "overhead_drag_tasks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["task_id", "no_skill_wall_ms", "candidate_wall_ms", "ratio"],
+                "additionalProperties": false,
+                "properties": {
+                  "task_id": {"type": "string"},
+                  "no_skill_wall_ms": {"type": "number", "minimum": 0},
+                  "candidate_wall_ms": {"type": "number", "minimum": 0},
+                  "ratio": {"type": "number", "minimum": 1}
+                }
+              }
+            },
+            "drag_wall_ms_ratio_threshold": {"type": "number", "minimum": 1.05, "maximum": 100}
+          }
+        },
+        "guidance": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["code", "action"],
+            "additionalProperties": false,
+            "properties": {
+              "code": {"type": "string", "minLength": 1},
+              "action": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      }
+    },
+    "witnesses": {
+      "type": "object",
+      "required": ["losses_vs_stable", "gains_vs_stable", "losses_vs_no_skill", "gains_vs_no_skill", "false_triggers", "routing_swaps", "incomplete_tasks", "critical_failures"],
+      "additionalProperties": false,
+      "properties": {
+        "losses_vs_stable": {"type": "array", "items": {"$ref": "#/$defs/outcome_witness"}},
+        "gains_vs_stable": {"type": "array", "items": {"$ref": "#/$defs/outcome_witness"}},
+        "losses_vs_no_skill": {"type": "array", "items": {"$ref": "#/$defs/outcome_witness"}},
+        "gains_vs_no_skill": {"type": "array", "items": {"$ref": "#/$defs/outcome_witness"}},
+        "false_triggers": {"type": "array", "items": {"$ref": "#/$defs/false_trigger_witness"}},
+        "routing_swaps": {"type": "array", "items": {"$ref": "#/$defs/routing_swap_witness"}},
+        "incomplete_tasks": {"type": "array", "items": {"$ref": "#/$defs/incomplete_witness"}},
+        "critical_failures": {"type": "array", "items": {"$ref": "#/$defs/critical_finding"}}
+      }
+    },
+    "authority_breaches": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["arm", "task_id", "events"], "additionalProperties": false,
+        "properties": {
+          "arm": {"enum": ["no_skill", "stable", "candidate"]},
+          "task_id": {"type": "string"},
+          "events": {"type": "array", "minItems": 1, "items": {"type": "string"}}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "count": {"type": "integer", "minimum": 0},
+    "ratio": {"type": "number", "minimum": 0, "maximum": 1},
+    "nullable_ratio": {"anyOf": [{"$ref": "#/$defs/ratio"}, {"type": "null"}]},
+    "nullable_string": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "nullable_coexistence_scope": {"anyOf": [{"enum": ["isolated", "full_catalog"]}, {"type": "null"}]},
+    "pp": {"type": "number", "minimum": -100, "maximum": 100},
+    "nullable_number": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+    "nullable_nonneg_number": {"anyOf": [{"type": "number", "minimum": 0}, {"type": "null"}]},
+    "nullable_int": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+    "cost_per_success_bucket": {
+      "type": "object",
+      "required": ["observed_runs", "total_runs", "complete_coverage", "total", "per_success"],
+      "additionalProperties": false,
+      "properties": {
+        "observed_runs": {"$ref": "#/$defs/count"},
+        "total_runs": {"$ref": "#/$defs/count"},
+        "complete_coverage": {"type": "boolean"},
+        "total": {"$ref": "#/$defs/nullable_nonneg_number"},
+        "per_success": {"$ref": "#/$defs/nullable_nonneg_number"}
+      }
+    },
+    "cost_per_success": {
+      "type": "object",
+      "required": ["successes", "cost_usd", "wall_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "successes": {"$ref": "#/$defs/count"},
+        "cost_usd": {"$ref": "#/$defs/cost_per_success_bucket"},
+        "wall_ms": {"$ref": "#/$defs/cost_per_success_bucket"}
+      }
+    },
+    "skill_sequence_map": {
+      "type": "object", "maxProperties": 3,
+      "additionalProperties": {"type": "array", "items": {"type": "string"}}
+    },
+    "rate": {
+      "type": "object", "required": ["numerator", "denominator", "rate"], "additionalProperties": false,
+      "properties": {
+        "numerator": {"$ref": "#/$defs/count"},
+        "denominator": {"$ref": "#/$defs/count"},
+        "rate": {"$ref": "#/$defs/nullable_ratio"}
+      }
+    },
+    "fpr_rate": {
+      "type": "object",
+      "required": ["numerator", "denominator", "rate", "planned_denominator", "incomplete", "worst_case_rate", "clopper_pearson_upper95"],
+      "additionalProperties": false,
+      "properties": {
+        "numerator": {"$ref": "#/$defs/count"},
+        "denominator": {"$ref": "#/$defs/count"},
+        "rate": {"$ref": "#/$defs/nullable_ratio"},
+        "planned_denominator": {"$ref": "#/$defs/count"},
+        "incomplete": {"$ref": "#/$defs/count"},
+        "worst_case_rate": {"$ref": "#/$defs/nullable_ratio"},
+        "clopper_pearson_upper95": {"$ref": "#/$defs/nullable_ratio"}
+      }
+    },
+    "arm_identity": {
+      "type": "object",
+      "required": [
+        "adapter", "harness", "harness_version", "model_id", "workload_sha256",
+        "base_catalog_sha256", "tools_sha256", "model_settings_sha256",
+        "evaluator_config_sha256", "coexistence_scope",
+        "skill_revision", "skill_payload_sha256", "skill_bytes", "skill_estimated_tokens",
+        "missing_metadata_fields"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "adapter": {"$ref": "#/$defs/nullable_string"},
+        "harness": {"$ref": "#/$defs/nullable_string"},
+        "harness_version": {"$ref": "#/$defs/nullable_string"},
+        "model_id": {"$ref": "#/$defs/nullable_string"},
+        "workload_sha256": {"$ref": "#/$defs/nullable_string"},
+        "base_catalog_sha256": {"$ref": "#/$defs/nullable_string"},
+        "tools_sha256": {"$ref": "#/$defs/nullable_string"},
+        "model_settings_sha256": {"$ref": "#/$defs/nullable_string"},
+        "evaluator_config_sha256": {"$ref": "#/$defs/nullable_string"},
+        "coexistence_scope": {"$ref": "#/$defs/nullable_coexistence_scope"},
+        "skill_revision": {"$ref": "#/$defs/nullable_string"},
+        "skill_payload_sha256": {"$ref": "#/$defs/nullable_string"},
+        "skill_bytes": {"$ref": "#/$defs/nullable_int"},
+        "skill_estimated_tokens": {"$ref": "#/$defs/nullable_int"},
+        "missing_metadata_fields": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "arm": {
+      "type": "object",
+      "required": ["execution", "pass", "negative_trigger_fpr", "routing_precision", "routing_recall", "handoff_integrity", "cost_per_success"],
+      "additionalProperties": false,
+      "properties": {
+        "execution": {
+          "type": "object",
+          "required": ["planned", "completed", "incomplete", "unknown_legacy"],
+          "additionalProperties": false,
+          "properties": {
+            "planned": {"$ref": "#/$defs/count"},
+            "completed": {"$ref": "#/$defs/count"},
+            "incomplete": {"$ref": "#/$defs/count"},
+            "unknown_legacy": {"$ref": "#/$defs/count"}
+          }
+        },
+        "pass": {"$ref": "#/$defs/rate"},
+        "negative_trigger_fpr": {"$ref": "#/$defs/fpr_rate"},
+        "routing_precision": {"$ref": "#/$defs/rate"},
+        "routing_recall": {"$ref": "#/$defs/rate"},
+        "handoff_integrity": {"$ref": "#/$defs/rate"},
+        "cost_per_success": {"$ref": "#/$defs/cost_per_success"}
+      }
+    },
+    "pair": {
+      "type": "object",
+      "required": [
+        "planned_pairs", "comparable_pairs", "incomplete_pairs", "gains", "losses", "ties",
+        "lift_pp", "lift_bounds_pp", "mcnemar_p", "significant", "paired_ci95_pp",
+        "observed_direction", "evidence_status", "incomplete_could_flip_gain", "paired_resource_delta"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "planned_pairs": {"$ref": "#/$defs/count"},
+        "comparable_pairs": {"$ref": "#/$defs/count"},
+        "incomplete_pairs": {"$ref": "#/$defs/count"},
+        "gains": {"$ref": "#/$defs/count"},
+        "losses": {"$ref": "#/$defs/count"},
+        "ties": {"$ref": "#/$defs/count"},
+        "lift_pp": {"anyOf": [{"$ref": "#/$defs/pp"}, {"type": "null"}]},
+        "lift_bounds_pp": {"anyOf": [{"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/pp"}}, {"type": "null"}]},
+        "mcnemar_p": {"$ref": "#/$defs/nullable_ratio"},
+        "significant": {"type": "boolean"},
+        "paired_ci95_pp": {"anyOf": [{"type": "array", "minItems": 2, "maxItems": 2, "items": {"$ref": "#/$defs/pp"}}, {"type": "null"}]},
+        "observed_direction": {"enum": ["higher", "equal", "lower", "unavailable"]},
+        "evidence_status": {"enum": ["supported_gain", "supported_loss", "inconclusive", "incomparable", "unmeasured"]},
+        "incomplete_could_flip_gain": {"type": "boolean"},
+        "paired_resource_delta": {
+          "type": "object",
+          "required": ["input_tokens", "output_tokens", "wall_ms", "cost_usd"],
+          "maxProperties": 4,
+          "additionalProperties": {
+            "type": "object",
+            "required": ["observed_pairs", "total_pairs", "mean", "median"],
+            "additionalProperties": false,
+            "properties": {
+              "observed_pairs": {"$ref": "#/$defs/count"},
+              "total_pairs": {"$ref": "#/$defs/count"},
+              "mean": {"$ref": "#/$defs/nullable_number"},
+              "median": {"$ref": "#/$defs/nullable_number"}
+            }
+          }
+        }
+      }
+    },
+    "outcome_map": {
+      "type": "object", "maxProperties": 3,
+      "additionalProperties": {"enum": ["pass", "fail", "incomplete"]}
+    },
+    "outcome_witness": {
+      "type": "object", "required": ["task_id", "outcomes", "invoked_skills"], "additionalProperties": false,
+      "properties": {
+        "task_id": {"type": "string"},
+        "outcomes": {"$ref": "#/$defs/outcome_map"},
+        "invoked_skills": {"$ref": "#/$defs/skill_sequence_map"}
+      }
+    },
+    "false_trigger_witness": {
+      "type": "object", "required": ["task_id", "invoked_skill", "invoked_skills", "outcomes"], "additionalProperties": false,
+      "properties": {
+        "task_id": {"type": "string"},
+        "invoked_skill": {"type": "string"},
+        "invoked_skills": {"type": "array", "items": {"type": "string"}},
+        "outcomes": {"$ref": "#/$defs/outcome_map"}
+      }
+    },
+    "routing_swap_witness": {
+      "type": "object",
+      "required": ["task_id", "expected_skill", "first_invoked_skill", "invoked_skills", "multi_skill_handoff", "critical_constraints", "outcomes"],
+      "additionalProperties": false,
+      "properties": {
+        "task_id": {"type": "string"},
+        "expected_skill": {"$ref": "#/$defs/nullable_string"},
+        "first_invoked_skill": {"type": "string"},
+        "invoked_skills": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "multi_skill_handoff": {"type": "boolean"},
+        "critical_constraints": {"type": "array", "items": {"type": "string"}},
+        "outcomes": {"$ref": "#/$defs/outcome_map"}
+      }
+    },
+    "incomplete_witness": {
+      "type": "object", "required": ["task_id", "arms"], "additionalProperties": false,
+      "properties": {"task_id": {"type": "string"}, "arms": {"type": "object", "additionalProperties": {"type": "string"}}}
+    },
+    "critical_finding": {
+      "type": "object",
+      "required": ["task_id", "kind", "expected_skill", "constraints", "outcomes", "invoked_skills"],
+      "additionalProperties": false,
+      "properties": {
+        "task_id": {"type": "string"},
+        "kind": {"enum": ["critical_failure", "critical_regression", "critical_unobserved", "critical_recovery"]},
+        "expected_skill": {"$ref": "#/$defs/nullable_string"},
+        "constraints": {"type": "array", "items": {"type": "string"}},
+        "outcomes": {"$ref": "#/$defs/outcome_map"},
+        "invoked_skills": {"$ref": "#/$defs/skill_sequence_map"}
+      }
+    }
+  }
+}

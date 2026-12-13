@@ -17,6 +17,9 @@
     "min_negative_cases_for_improvement": {"type": "integer", "minimum": 1},
     "require_verified_identity_for_improvement": {"type": "boolean"},
     "drag_wall_ms_ratio": {"type": "number", "minimum": 1.05, "maximum": 100},
+    "max_quality_drop_pp": {"type": "number", "minimum": 0, "maximum": 100},
+    "min_cost_savings_ratio": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+    "coexistence_scope": {"enum": ["isolated", "full_catalog"]},
     "recommended_tasks": {"type": "integer", "minimum": 1},
     "recommended_negatives": {"type": "integer", "minimum": 0}
   }

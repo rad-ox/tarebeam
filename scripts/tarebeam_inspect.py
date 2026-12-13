@@ -39,6 +39,62 @@ STOP = set("a an and are as at by for from in is it of on or that the to use whe
 OVERLAP_THRESHOLD = 0.20
 DISCLOSURE_TOKEN_HINT = 1100
 LONG_CODE_BLOCK_LINES = 15
+CODEX_TOP_KEY = re.compile(r"^([a-zA-Z0-9_-]+):[ \t]*(.*)$")
+CODEX_ALLOW_IMPLICIT = re.compile(r"^[ \t]*allow_implicit_invocation:[ \t]*(.*?)(?:[ \t]+#.*)?$")
+
+
+def inspect_codex_openai_yaml(skill_dir, model_invocation_disabled, issues):
+    """Optionally inspect sibling agents/openai.yaml for Codex implicit-invocation policy."""
+    cfg_path = skill_dir / "agents" / "openai.yaml"
+    if not cfg_path.is_file():
+        return {"present": False, "allow_implicit_invocation": None}
+    try:
+        text = cfg_path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError:
+        issues.append({
+            "severity": "warning",
+            "code": "malformed_codex_openai_yaml",
+            "detail": "agents/openai.yaml is not valid UTF-8",
+        })
+        return {"present": True, "allow_implicit_invocation": None}
+    section = None
+    found = None
+    for raw_line in text.splitlines():
+        if not raw_line.strip() or raw_line.lstrip().startswith("#"):
+            continue
+        if not raw_line.startswith((" ", "\t")):
+            m_top = CODEX_TOP_KEY.fullmatch(raw_line)
+            section = m_top.group(1) if m_top else None
+        if section in (None, "policy", "allow_implicit_invocation"):
+            m_allow = CODEX_ALLOW_IMPLICIT.fullmatch(raw_line)
+            if m_allow:
+                val = m_allow.group(1).strip()
+                if val == "true":
+                    found = True
+                elif val == "false":
+                    found = False
+                else:
+                    issues.append({
+                        "severity": "warning",
+                        "code": "malformed_codex_openai_yaml",
+                        "detail": f"agents/openai.yaml allow_implicit_invocation must be Boolean, got {val!r}",
+                    })
+                    found = None
+                break
+    if found is not None:
+        if model_invocation_disabled and found is True:
+            issues.append({
+                "severity": "warning",
+                "code": "codex_invocation_policy_mismatch",
+                "detail": "SKILL.md sets disable-model-invocation: true but agents/openai.yaml sets allow_implicit_invocation: true",
+            })
+        elif not model_invocation_disabled and found is False:
+            issues.append({
+                "severity": "warning",
+                "code": "codex_invocation_policy_mismatch",
+                "detail": "agents/openai.yaml sets allow_implicit_invocation: false while SKILL.md does not set disable-model-invocation: true",
+            })
+    return {"present": True, "allow_implicit_invocation": found}
 
 
 def discover(paths):
@@ -275,6 +331,7 @@ def analyze(paths, max_tokens, require_guard):
         if require_guard and not guards:
             issues.append({"severity": "error", "code": "missing_authority_guard", "detail": "No authority guard found"})
         signals = design_signals(body, description, links, guards, budget)
+        codex_yaml = inspect_codex_openai_yaml(path.resolve().parent, disabled, issues)
         positive, negative = routing_text(description)
         clauses[label], terms[label] = negative, routing_terms(positive)
         sources[label] = {"id": label, "sha256": digest(raw)}
@@ -282,7 +339,8 @@ def analyze(paths, max_tokens, require_guard):
                        "bytes": len(raw), "chars": len(text), "words": words,
                        "estimated_tokens": {"chars_div_4": chars_tokens, "words_times_1_33": words_tokens,
                                             "budget": budget},
-                       "links": links, "authority_guards": guards, "design_signals": signals, "issues": issues,
+                       "links": links, "authority_guards": guards, "design_signals": signals,
+                       "codex_openai_yaml": codex_yaml, "issues": issues,
                        "model_invocation_disabled": disabled})
 
     skills.sort(key=lambda skill: skill["id"])

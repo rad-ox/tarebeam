@@ -226,6 +226,7 @@ def run_capture(
                 "execution_reason": obs["execution_reason"],
                 "passed": passed,
                 "invoked_skill": obs["invoked_skill"],
+                "invoked_skills": obs["invoked_skills"],
                 "expected_skill": task["expected_skill"],
                 "negative_trigger_case": task["negative_trigger_case"],
                 "handoff_valid": handoff_valid,

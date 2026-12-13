@@ -15,7 +15,7 @@
 > *Not a model runner or prompt optimizer — Tarebeam evaluates skill packages offline and leaves every change decision to you.*
 
 <p align="center">
-  <a href="#30-second-demo">30-Second Demo</a> ·
+  <a href="#30-second-demo--install">30-Second Demo</a> ·
   <a href="#caught-in-the-act">Caught in the Act</a> ·
   <a href="#how-it-works">How It Works</a> ·
   <a href="#quick-start">Quick Start</a> ·
@@ -26,9 +26,15 @@
 
 ---
 
-## 30-Second Demo
+## 30-Second Demo &amp; Install
 
-Run offline with Python 3.11+ standard library only — zero install required:
+Install the self-contained Agent Skill + Python 3.11+ stdlib CLI in one command:
+
+```sh
+npx skills add rad-ox/tarebeam
+```
+
+Or run offline directly from a clone (zero install required):
 
 ```sh
 python3 -B scripts/tarebeam_demo.py
@@ -69,7 +75,7 @@ Use `./scripts/tarebeam` directly, `make install` to link the CLI and skill loca
 ```sh
 P=examples/paired-eval
 
-./scripts/tarebeam inspect ./SKILL.md --format md
+./scripts/tarebeam inspect . --format md
 
 ./scripts/tarebeam doctor --check-traces \
   "$P/stable.codex.jsonl" \
@@ -97,11 +103,25 @@ P=examples/paired-eval
 <details>
 <summary>Policies, capture helpers &amp; reference docs</summary>
 
-- **Named policies:** External JSON files live in [`examples/policies/`](examples/policies/smoke.policy.json) (`--policy`, zero hidden thresholds in code).
-- **Capture &amp; import helpers:** [`copilot_cli_capture.py`](examples/observers/copilot_cli_capture.py) (reuses verified `no-skill`/`stable` baselines to cut PR capture runs by 67% + executable command oracles), [`copilot_cli_observer.py`](examples/observers/copilot_cli_observer.py), and [`skill_eval_harness_importer.py`](examples/importers/skill_eval_harness_importer.py).
+- **Named policies:** External JSON files live in [`examples/policies/`](examples/policies/smoke.policy.json) (`--policy`, zero hidden thresholds in code; supports optional `max_quality_drop_pp`, `min_cost_savings_ratio`, and `coexistence_scope`).
+- **Capture &amp; import helpers:** [`copilot_cli_capture.py`](examples/observers/copilot_cli_capture.py) (reuses verified `no-skill`/`stable` baselines to cut PR capture runs by 67% + executable command oracles), [`copilot_cli_observer.py`](examples/observers/copilot_cli_observer.py), [`codex_observer.py`](examples/observers/codex_observer.py) (read-only sandbox by default, explicit opt-in auth/write flags + [sanitized Codex traces](examples/codex-traces/README.md)), and [`skill_eval_harness_importer.py`](examples/importers/skill_eval_harness_importer.py) (multi-trial aware).
 - **Guides:** [Worked fixtures](examples/paired-eval/README.md) · [Method &amp; protocol](references/method-and-protocol.md) · [11-skill portfolio baseline](docs/portfolio-baseline-report.md).
 
 </details>
+
+---
+
+## Add to GitHub Actions (5 Lines)
+
+Zero external dependencies — runs `inspect` on PRs touching `SKILL.md` (or `command: compare` on paired JSONL traces) and writes the receipt to `$GITHUB_STEP_SUMMARY` ([workflow template](templates/workflows/tarebeam-skill-check.yml)):
+
+```yaml
+- uses: rad-ox/tarebeam@<release-sha>
+  with:
+    command: inspect   # or "compare" with base/head/no-skill traces
+    paths: skills
+    mode: shadow       # switch to "gate" to fail on findings
+```
 
 ---
 

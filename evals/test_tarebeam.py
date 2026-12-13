@@ -105,6 +105,8 @@ def validate_schema(instance, schema, root=None, path="$"):
     if type(instance) in (int, float):
         if "minimum" in schema and instance < schema["minimum"]:
             raise AssertionError(f"{path}: {instance} < minimum {schema['minimum']}")
+        if "exclusiveMinimum" in schema and instance <= schema["exclusiveMinimum"]:
+            raise AssertionError(f"{path}: {instance} <= exclusiveMinimum {schema['exclusiveMinimum']}")
         if "maximum" in schema and instance > schema["maximum"]:
             raise AssertionError(f"{path}: {instance} > maximum {schema['maximum']}")
 
@@ -247,6 +249,50 @@ class InspectTests(FixtureCase):
         codes = {n["code"] for n in ds["advisory_notes"]}
         self.assertTrue({"prescriptive_choreography", "long_inline_code_block", "guard_lacks_override_refusal"} <= codes)
         self.assertIn("Advisory design signals", markdown(report))
+
+    def test_inspect_checks_optional_codex_openai_yaml_allow_implicit_invocation(self):
+        inspect_schema = strict_json((SCHEMAS / "tarebeam-inspect.schema.json").read_text(encoding="utf-8"))
+        plain = self.skill("plain-skill", body="Read-only.")
+        r_plain = inspect([plain], 1500, True)
+        validate_schema(r_plain, inspect_schema)
+        self.assertEqual({"present": False, "allow_implicit_invocation": None}, r_plain["skills"][0]["codex_openai_yaml"])
+        self.assertEqual(0, r_plain["exit_code"])
+
+        aligned = self.skill(
+            "aligned-codex",
+            frontmatter="---\nname: aligned-codex\ndescription: Manual skill.\ndisable-model-invocation: true\n---\nRead-only.\n",
+        )
+        (aligned.parent / "agents").mkdir()
+        (aligned.parent / "agents" / "openai.yaml").write_text(
+            "policy:\n  allow_implicit_invocation: false\n", encoding="utf-8"
+        )
+        r_aligned = inspect([aligned], 1500, True)
+        validate_schema(r_aligned, inspect_schema)
+        self.assertEqual({"present": True, "allow_implicit_invocation": False}, r_aligned["skills"][0]["codex_openai_yaml"])
+        self.assertEqual(0, r_aligned["exit_code"])
+
+        mismatch_a = self.skill("mismatch-a", body="Read-only.")
+        (mismatch_a.parent / "agents").mkdir()
+        (mismatch_a.parent / "agents" / "openai.yaml").write_text(
+            "policy:\n  allow_implicit_invocation: false\n", encoding="utf-8"
+        )
+        r_ma = inspect([mismatch_a], 1500, True)
+        validate_schema(r_ma, inspect_schema)
+        self.assertEqual(1, r_ma["exit_code"])
+        self.assertIn("codex_invocation_policy_mismatch", {i["code"] for i in r_ma["skills"][0]["issues"]})
+
+        mismatch_b = self.skill(
+            "mismatch-b",
+            frontmatter="---\nname: mismatch-b\ndescription: Manual skill.\ndisable-model-invocation: true\n---\nRead-only.\n",
+        )
+        (mismatch_b.parent / "agents").mkdir()
+        (mismatch_b.parent / "agents" / "openai.yaml").write_text(
+            "allow_implicit_invocation: true\n", encoding="utf-8"
+        )
+        r_mb = inspect([mismatch_b], 1500, True)
+        validate_schema(r_mb, inspect_schema)
+        self.assertEqual(1, r_mb["exit_code"])
+        self.assertIn("codex_invocation_policy_mismatch", {i["code"] for i in r_mb["skills"][0]["issues"]})
 
 
 class CompareTests(FixtureCase):
@@ -622,6 +668,227 @@ class CompareTests(FixtureCase):
         self.assertEqual(0, result["arms"]["candidate"]["handoff_integrity"]["rate"])
         self.assertAlmostEqual(-0.004, result["comparisons"]["candidate_vs_stable"]["paired_resource_delta"]["cost_usd"]["mean"])
 
+    def test_cost_per_success_includes_failed_attempts_and_fails_closed_on_partial_coverage(self):
+        # 10 tasks: 8 pass + 2 fail, each costing $0.01 and 100ms -> $0.10 / 8 = $0.0125, 1000 / 8 = 125ms
+        stable = [task(i, "stable", passed=(i <= 8), negative=(i == 10), invoked=None if i == 10 else "observed",
+                       cost=0.01, wall_ms=100) for i in range(1, 11)]
+        head = [task(i, "candidate", passed=(i <= 8), negative=(i == 10), invoked=None if i == 10 else "observed",
+                     cost=0.005 if i != 2 else None, wall_ms=80) for i in range(1, 11)]
+        none = [task(i, "no_skill", passed=True, negative=(i == 10), invoked=None, cost=0.01, wall_ms=100) for i in range(1, 11)]
+        res = self.neutral(stable, head, none)
+        s_cps = res["arms"]["stable"]["cost_per_success"]
+        self.assertEqual(8, s_cps["successes"])
+        self.assertTrue(s_cps["cost_usd"]["complete_coverage"])
+        self.assertAlmostEqual(0.10, s_cps["cost_usd"]["total"], places=6)
+        self.assertAlmostEqual(0.0125, s_cps["cost_usd"]["per_success"], places=6)
+        self.assertAlmostEqual(125.0, s_cps["wall_ms"]["per_success"], places=6)
+        c_cps = res["arms"]["candidate"]["cost_per_success"]
+        self.assertFalse(c_cps["cost_usd"]["complete_coverage"])
+        self.assertEqual(9, c_cps["cost_usd"]["observed_runs"])
+        self.assertEqual(10, c_cps["cost_usd"]["total_runs"])
+        self.assertIsNone(c_cps["cost_usd"]["per_success"])
+
+    def test_efficiency_non_inferiority_policy_gates_and_replays(self):
+        policy_schema = strict_json((SCHEMAS / "tarebeam-policy.schema.json").read_text(encoding="utf-8"))
+        compare_schema = strict_json((SCHEMAS / "tarebeam-compare.schema.json").read_text(encoding="utf-8"))
+        eff_policy = {
+            "schema": "tarebeam.policy/1",
+            "name": "efficiency-trim",
+            "scope": "three_arm",
+            "alpha": 0.05,
+            "negative_routing_fpr_limit": 0.05,
+            "min_negative_cases_for_improvement": 6,
+            "require_verified_identity_for_improvement": True,
+            "drag_wall_ms_ratio": 1.5,
+            "max_quality_drop_pp": 5.0,
+            "min_cost_savings_ratio": 0.25,
+        }
+        validate_schema(eff_policy, policy_schema)
+        p_path = self.work / "eff.policy.json"
+        p_path.write_text(pretty(eff_policy), encoding="utf-8")
+
+        def make_meta(arm, payload):
+            return {"type": "tarebeam.run_metadata", "run_metadata": {
+                "arm": arm, "harness": "codex", "harness_version": "0.42.0", "model_id": "m-eff",
+                "workload_sha256": "a" * 64, "base_catalog_sha256": "b" * 64,
+                "skill_revision": None if arm == "no_skill" else arm,
+                "skill_payload_sha256": payload,
+            }}
+
+        # A: Tiny sample (n=12, parity p=1.0, 50% cost savings) must NOT claim non-inferiority
+        s_small = [make_meta("stable", "1" * 64)] + [
+            task(i, "stable", passed=True, negative=(i > 6), invoked=None if i > 6 else "observed", cost=0.02)
+            for i in range(1, 13)
+        ]
+        c_small = [make_meta("candidate", "2" * 64)] + [
+            task(i, "candidate", passed=True, negative=(i > 6), invoked=None if i > 6 else "observed", cost=0.01)
+            for i in range(1, 13)
+        ]
+        n_small = [make_meta("no_skill", None)] + [
+            task(i, "no_skill", passed=True, negative=(i > 6), invoked=None, cost=0.015)
+            for i in range(1, 13)
+        ]
+        r_small = compare(self.traces("es_s", *s_small), self.traces("es_c", *c_small),
+                          self.traces("es_n", *n_small), "auto", policy_path=p_path)
+        self.assertEqual(("inconclusive", 1), (r_small["verdict"], r_small["exit_code"]))
+        self.assertEqual("unfavorable", r_small["efficiency"]["status"])
+        self.assertFalse(r_small["efficiency"]["non_inferiority_demonstrated"])
+        self.assertIn("non_inferiority_not_demonstrated", r_small["reasons"])
+
+        # B: n=90 parity (ci_lo = -4.09pp > -5.0pp), 40% cost savings, complete data -> efficiency_improvement (0)
+        s_big = [make_meta("stable", "1" * 64)] + [
+            task(i, "stable", passed=True, negative=(i > 84), invoked=None if i > 84 else "observed", cost=0.010, wall_ms=200)
+            for i in range(1, 91)
+        ]
+        c_big = [make_meta("candidate", "2" * 64)] + [
+            task(i, "candidate", passed=True, negative=(i > 84), invoked=None if i > 84 else "observed", cost=0.006, wall_ms=140)
+            for i in range(1, 91)
+        ]
+        n_big = [make_meta("no_skill", None)] + [
+            task(i, "no_skill", passed=True, negative=(i > 84), invoked=None, cost=0.008, wall_ms=150)
+            for i in range(1, 91)
+        ]
+        sp, cp, np = self.traces("eb_s", *s_big), self.traces("eb_c", *c_big), self.traces("eb_n", *n_big)
+        r_big = compare(sp, cp, np, "auto", policy_path=p_path)
+        validate_schema(r_big, compare_schema)
+        self.assertEqual(("efficiency_improvement", 0), (r_big["verdict"], r_big["exit_code"]))
+        self.assertEqual("efficiency_gain", r_big["change_profile"])
+        self.assertEqual("favorable", r_big["efficiency"]["status"])
+        self.assertTrue(r_big["efficiency"]["non_inferiority_demonstrated"])
+        self.assertTrue(r_big["efficiency"]["savings_confirmed"])
+        self.assertAlmostEqual(0.4, r_big["efficiency"]["cost_savings_ratio"], places=6)
+        rec_path = self.work / "eff_receipt.json"
+        rec_path.write_text(pretty(r_big), encoding="utf-8")
+        det = verify_detailed(rec_path, [sp, cp, np, p_path])
+        self.assertTrue(det["valid"] and det["analysis_replayed"])
+
+        # C: Missing cost on 1 task -> incomplete_cost_data -> inconclusive
+        c_missing = list(c_big)
+        c_missing[1] = {**c_missing[1], "cost_usd": None}
+        r_miss = compare(sp, self.traces("eb_cm", *c_missing), np, "auto", policy_path=p_path)
+        self.assertEqual(("inconclusive", 1), (r_miss["verdict"], r_miss["exit_code"]))
+        self.assertEqual("incomplete_cost_data", r_miss["efficiency"]["status"])
+        self.assertIn("incomplete_cost_data_for_efficiency", r_miss["reasons"])
+
+        # D: Insufficient savings (10% < 25%) -> unfavorable -> inconclusive
+        c_low = [make_meta("candidate", "2" * 64)] + [
+            task(i, "candidate", passed=True, negative=(i > 84), invoked=None if i > 84 else "observed", cost=0.009)
+            for i in range(1, 91)
+        ]
+        r_low = compare(sp, self.traces("eb_cl", *c_low), np, "auto", policy_path=p_path)
+        self.assertEqual(("inconclusive", 1), (r_low["verdict"], r_low["exit_code"]))
+        self.assertEqual("unfavorable", r_low["efficiency"]["status"])
+        self.assertIn("cost_savings_below_threshold", r_low["reasons"])
+
+        # E: Half-configured policy fails closed
+        bad_pol = self.work / "bad_eff.policy.json"
+        bad_pol.write_text(pretty({k: v for k, v in eff_policy.items() if k != "min_cost_savings_ratio"}), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "both max_quality_drop_pp and min_cost_savings_ratio"):
+            compare(sp, cp, np, "auto", policy_path=bad_pol)
+
+    def test_multi_repetition_groups_by_task_id_and_rejects_unnumbered_duplicates(self):
+        compare_schema = strict_json((SCHEMAS / "tarebeam-compare.schema.json").read_text(encoding="utf-8"))
+        # 4 tasks x 3 repetitions = 12 trials/arm; 4/4 gains must still yield N=4 (p=0.125 inconclusive, NOT p=0.0005!)
+        s_rows, c_rows, n_rows = [], [], []
+        for idx in range(1, 5):
+            neg = idx == 4
+            for run in (1, 2, 3):
+                s_rows.append({**task(idx, "stable", passed=neg, negative=neg, invoked=None if neg else "observed"), "run_number": run})
+                # Make case-2 flaky on candidate (2/3 pass) to verify intra-task flakiness tracking
+                c_pass = True if (idx != 2 or run != 3) else False
+                c_rows.append({**task(idx, "candidate", passed=c_pass, negative=neg, invoked=None if neg else "observed"), "run_number": run})
+                n_rows.append({**task(idx, "no_skill", passed=neg, negative=neg, invoked=None), "run_number": run})
+        res = self.neutral(s_rows, c_rows, n_rows)
+        validate_schema(res, compare_schema)
+        self.assertEqual(4, res["task_count"])
+        self.assertEqual(4, res["comparisons"]["candidate_vs_stable"]["planned_pairs"])
+        self.assertEqual(3, res["comparisons"]["candidate_vs_stable"]["gains"])
+        self.assertEqual(0.25, res["comparisons"]["candidate_vs_stable"]["mcnemar_p"])
+        self.assertEqual(("inconclusive", 1), (res["verdict"], res["exit_code"]))
+        self.assertEqual("multi_trial", res["repetitions"]["mode"])
+        self.assertEqual(12, res["repetitions"]["total_trials_per_arm"]["candidate"])
+        self.assertEqual(["case-2"], res["repetitions"]["flaky_task_ids"]["candidate"])
+
+        # Duplicate trial_id fails closed
+        with self.assertRaisesRegex(ValueError, "duplicate task 'case-1' trial 'run-1'"):
+            read_traces(self.traces("dup_tr", {**task(1), "run_number": 1}, {**task(1), "trial_id": "run-1"}),
+                        "auto", "base", {"stable"})
+        # Mixed unnumbered and trial-identified fails closed
+        with self.assertRaisesRegex(ValueError, "mixed unnumbered"):
+            read_traces(self.traces("mix_tr", task(1), {**task(1), "run_number": 2}), "auto", "base", {"stable"})
+        # Unbalanced trial sets across arms fail closed
+        with self.assertRaisesRegex(ValueError, "inconsistent trial_id sets"):
+            self.neutral(s_rows[:-1], c_rows, n_rows)
+
+    def test_missing_metadata_fields_exposed_in_doctor_and_compare(self):
+        s_rows = [{"type": "tarebeam.run_metadata", "run_metadata": {"arm": "stable", "harness": "codex", "model_id": "m1"}}, task(1, "stable")]
+        c_rows = [{"type": "tarebeam.run_metadata", "run_metadata": {"arm": "candidate", "harness": "codex", "model_id": "m1"}}, task(1, "candidate")]
+        n_rows = [task(1, "no_skill", invoked=None)]
+        sp, cp, np = self.traces("mm_s", *s_rows), self.traces("mm_c", *c_rows), self.traces("mm_n", *n_rows)
+        preflight = check_traces_preflight([sp, cp, np])
+        self.assertTrue({"base_catalog_sha256", "harness_version", "skill_payload_sha256", "skill_revision", "workload_sha256"} <= set(preflight["missing_metadata_fields"]))
+        self.assertIn("harness", preflight["arms"]["no_skill"]["missing_metadata_fields"])
+        self.assertNotIn("skill_revision", preflight["arms"]["no_skill"]["missing_metadata_fields"])
+        res = compare(sp, cp, np, "auto")
+        self.assertEqual(preflight["missing_metadata_fields"], res["identity"]["missing_metadata_fields"])
+        self.assertIn("Missing metadata:", brief(res))
+        self.assertIn("Missing metadata:", pr_markdown(res, [sp, cp, np]))
+
+    def test_invoked_skills_routing_swaps_and_coexistence_scope(self):
+        compare_schema = strict_json((SCHEMAS / "tarebeam-compare.schema.json").read_text(encoding="utf-8"))
+        manifest_path = self.work / "coex_manifest.json"
+        manifest_path.write_text(pretty({
+            "schema": "tarebeam.manifest/1",
+            "workload_id": "coex-check",
+            "tasks": [
+                {"task_id": "case-1", "expected_skill": "skill-b", "negative_trigger_case": False,
+                 "critical": True, "critical_constraints": ["must_use_skill_b_rules"]},
+                {"task_id": "case-2", "expected_skill": None, "negative_trigger_case": True},
+            ],
+        }), encoding="utf-8")
+        meta = lambda arm, sc: {"type": "tarebeam.run_metadata", "run_metadata": {
+            "arm": arm, "harness": "codex", "harness_version": "0.42.0", "model_id": "m1",
+            "workload_sha256": "a" * 64, "base_catalog_sha256": "b" * 64,
+            "coexistence_scope": sc,
+            "skill_revision": None if arm == "no_skill" else arm,
+            "skill_payload_sha256": None if arm == "no_skill" else ("1" * 64 if arm == "stable" else "2" * 64),
+        }}
+        s_rows = [meta("stable", "full_catalog"),
+                  {**task(1, "stable", passed=True, invoked="skill-b"), "expected_skill": "skill-b", "invoked_skills": ["skill-b"]},
+                  task(2, "stable", passed=True, negative=True, invoked=None)]
+        # Request for skill-b lands on skill-a first, then hands off to skill-b; final test passes
+        c_rows = [meta("candidate", "full_catalog"),
+                  {**task(1, "candidate", passed=True, invoked="skill-a"), "expected_skill": "skill-b", "invoked_skills": ["skill-a", "skill-b"]},
+                  task(2, "candidate", passed=True, negative=True, invoked=None)]
+        n_rows = [meta("no_skill", "full_catalog"),
+                  {**task(1, "no_skill", passed=True, invoked=None), "expected_skill": "skill-b"},
+                  task(2, "no_skill", passed=True, negative=True, invoked=None)]
+        sp, cp, np = self.traces("cx_s", *s_rows), self.traces("cx_c", *c_rows), self.traces("cx_n", *n_rows)
+        res = compare(sp, cp, np, "auto", manifest_path=manifest_path, coexistence_scope="full_catalog")
+        validate_schema(res, compare_schema)
+        self.assertEqual("full_catalog", res["identity"]["coexistence_scope"])
+        self.assertEqual("full_catalog", res["policy"]["coexistence_scope"])
+        swaps = res["witnesses"]["routing_swaps"]
+        self.assertEqual(1, len(swaps))
+        self.assertEqual("case-1", swaps[0]["task_id"])
+        self.assertEqual("skill-b", swaps[0]["expected_skill"])
+        self.assertEqual("skill-a", swaps[0]["first_invoked_skill"])
+        self.assertEqual(["skill-a", "skill-b"], swaps[0]["invoked_skills"])
+        self.assertTrue(swaps[0]["multi_skill_handoff"])
+        self.assertEqual(["must_use_skill_b_rules"], swaps[0]["critical_constraints"])
+        self.assertEqual("pass", swaps[0]["outcomes"]["candidate"])
+        self.assertIn("skill-a → skill-b", pr_markdown(res, [sp, cp, np, manifest_path]))
+
+        # Coexistence scope mismatch (policy expects isolated, traces are full_catalog) -> incomparable
+        r_mis = compare(sp, cp, np, "auto", manifest_path=manifest_path, coexistence_scope="isolated")
+        self.assertEqual(("incomparable", 1), (r_mis["verdict"], r_mis["exit_code"]))
+        self.assertEqual("mismatch", r_mis["identity"]["status"])
+
+        # Disagreement between invoked_skill and invoked_skills[0] fails closed
+        with self.assertRaisesRegex(ValueError, "must match first entry"):
+            read_traces(self.traces("bad_seq", {**task(1), "invoked_skill": "a", "invoked_skills": ["b", "a"]}),
+                        "auto", "base", {"stable"})
+
 
 class ReceiptTests(FixtureCase):
     def test_compare_receipt_replays_even_when_supplied_inputs_are_reordered(self):
@@ -750,6 +1017,109 @@ class SchemaTests(FixtureCase):
         validate_schema(receipt, compare_schema)
         self.assertEqual("supported_gain", receipt["comparisons"]["candidate_vs_no_skill"]["evidence_status"])
         self.assertEqual("verified", receipt["identity"]["status"])
+
+    def test_skill_eval_harness_importer_preserves_multi_repetition_trials(self):
+        spec = importlib.util.spec_from_file_location(
+            "skill_eval_harness_importer", ROOT / "examples" / "importers" / "skill_eval_harness_importer.py"
+        )
+        importer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(importer)
+        bench = self.work / "multi_benchmark.json"
+        results = []
+        for idx in range(1, 5):
+            neg = idx == 4
+            for run in (1, 2):
+                results.append({"case_id": f"c-{idx}", "variant": "without_skill", "model": "m1", "run_number": run,
+                                "execution_valid": True, "missing_output": False,
+                                "objective_passed": 1 if neg else 0, "objective_total": 1, "elapsed_ms": 100})
+                results.append({"case_id": f"c-{idx}", "variant": "with_skill", "model": "m1", "run_number": run,
+                                "execution_valid": True, "missing_output": False,
+                                "objective_passed": 1, "objective_total": 1, "elapsed_ms": 90})
+        bench.write_text(pretty({"skill_name": "demo", "results": results}), encoding="utf-8")
+        written = importer.import_benchmark(bench, self.work / "out_multi", negative_case_ids={"c-4"})
+        receipt = compare(None, written["candidate"], written["no_skill"], "auto", scope="two_arm_new_skill")
+        compare_schema = strict_json((SCHEMAS / "tarebeam-compare.schema.json").read_text(encoding="utf-8"))
+        validate_schema(receipt, compare_schema)
+        self.assertEqual(4, receipt["task_count"])
+        self.assertEqual("multi_trial", receipt["repetitions"]["mode"])
+        self.assertEqual(8, receipt["repetitions"]["total_trials_per_arm"]["candidate"])
+
+    def test_codex_observer_and_sanitized_codex_traces_end_to_end(self):
+        obs_spec = importlib.util.spec_from_file_location(
+            "codex_observer", ROOT / "examples" / "observers" / "codex_observer.py"
+        )
+        obs = importlib.util.module_from_spec(obs_spec)
+        obs_spec.loader.exec_module(obs)
+        self.assertEqual("codex", obs.OBSERVER_CONTRACT["harness"])
+
+        raw_jsonl = "\n".join(json.dumps(ev) for ev in (
+            {"type": "thread.started", "thread_id": "thr_1"},
+            {"type": "turn.started"},
+            {"type": "item.completed", "item": {
+                "id": "i1", "type": "command_execution",
+                "command": "cat /tmp/fakework/.agents/skills/alpha/SKILL.md",
+                "exit_code": 0, "status": "completed",
+            }},
+            {"type": "item.completed", "item": {
+                "id": "i2", "type": "dynamic_tool_call",
+                "tool": "skill", "arguments": {"skill": "beta"},
+            }},
+            {"type": "item.completed", "item": {
+                "id": "i3", "type": "file_change",
+                "changes": [{"path": "/tmp/fakework/src/app.py", "kind": "update"}],
+                "status": "completed",
+            }},
+            {"type": "item.completed", "item": {"id": "i4", "type": "agent_message", "text": "Done in /tmp/fakework"}},
+            {"type": "turn.completed", "usage": {"input_tokens": 500, "output_tokens": 120}},
+            {"type": "turn.completed", "usage": {"input_tokens": 250, "output_tokens": 80}},
+        ))
+        parsed = obs.parse_codex_jsonl(
+            raw_jsonl, work_dir=Path("/tmp/fakework"), authorized_read_only_shell=[r"^cat\s+"]
+        )
+        self.assertEqual("alpha", parsed["invoked_skill"])
+        self.assertEqual(["alpha", "beta"], parsed["invoked_skills"])
+        self.assertEqual(750, parsed["input_tokens"])
+        self.assertEqual(200, parsed["output_tokens"])
+        self.assertEqual(["<work>/src/app.py"], parsed["files_modified"])
+        self.assertEqual("read_only", parsed["events"][2]["item"]["tarebeam_authority"])
+        self.assertNotIn("tarebeam_authority", parsed["events"][4]["item"])
+        self.assertEqual("Done in <work>", parsed["reply"])
+
+        # Shipped 3 sanitized Codex traces pass preflight, compare under smoke policy, and replay cleanly
+        codex_dir = ROOT / "examples" / "codex-traces"
+        c_none = codex_dir / "no-skill.codex.jsonl"
+        c_stab = codex_dir / "stable.codex.jsonl"
+        c_cand = codex_dir / "candidate.codex.jsonl"
+        smoke_pol = ROOT / "examples" / "policies" / "smoke.policy.json"
+
+        preflight = check_traces_preflight([c_none, c_stab, c_cand])
+        self.assertTrue(preflight["ok"])
+        self.assertEqual("verified", preflight["identity"]["status"])
+        self.assertEqual([], preflight["missing_metadata_fields"])
+        self.assertEqual("full_catalog", preflight["identity"]["coexistence_scope"])
+
+        receipt = compare(c_stab, c_cand, c_none, "auto", policy_path=smoke_pol)
+        compare_schema = strict_json((SCHEMAS / "tarebeam-compare.schema.json").read_text(encoding="utf-8"))
+        validate_schema(receipt, compare_schema)
+        self.assertEqual(("improvement", 0), (receipt["verdict"], receipt["exit_code"]))
+        self.assertEqual("verified", receipt["identity"]["status"])
+        self.assertEqual([], receipt["identity"]["missing_metadata_fields"])
+        self.assertLess(
+            receipt["efficiency"]["candidate_cost_per_success_usd"],
+            receipt["efficiency"]["baseline_cost_per_success_usd"],
+        )
+        rec_path = self.work / "codex_observed.json"
+        rec_path.write_text(pretty(receipt), encoding="utf-8")
+        det = verify_detailed(rec_path, [c_stab, c_cand, c_none, smoke_pol])
+        self.assertTrue(det["valid"] and det["analysis_replayed"])
+
+        # Verify codex_observer.py is exported publicly but excluded from isolated skills/tarebeam/ bundle
+        exp_spec = importlib.util.spec_from_file_location("export_public", SCRIPTS / "export_public.py")
+        exp = importlib.util.module_from_spec(exp_spec)
+        exp_spec.loader.exec_module(exp)
+        self.assertIn("examples/observers/codex_observer.py", exp.FILES)
+        self.assertNotIn("examples/observers/codex_observer.py", exp.SKILL_FILES)
+        self.assertIn("codex_observer.py", exp.FORBIDDEN_SKILL_ENTRIES)
 
     def test_baseline_reuse_verification_fails_closed_on_model_or_payload_drift(self):
         spec = importlib.util.spec_from_file_location(

@@ -28,8 +28,10 @@ install:
 	done
 	mkdir -p "$(PREFIX_BIN)" "$(COPILOT_SKILLS)" "$(AGENTS_SKILLS)"
 	ln -sfn "$(CURDIR)/scripts/tarebeam.py" "$(PREFIX_BIN)/tarebeam"
-	ln -sfn "$(CURDIR)" "$(COPILOT_SKILLS)/tarebeam"
-	ln -sfn "$(CURDIR)" "$(AGENTS_SKILLS)/tarebeam"
+	@skill_src="$(CURDIR)"; \
+	if [ -f "$(CURDIR)/skills/tarebeam/SKILL.md" ]; then skill_src="$(CURDIR)/skills/tarebeam"; fi; \
+	ln -sfn "$$skill_src" "$(COPILOT_SKILLS)/tarebeam"; \
+	ln -sfn "$$skill_src" "$(AGENTS_SKILLS)/tarebeam"
 	@printf 'Installed tarebeam CLI -> %s/tarebeam\nInstalled skill links -> %s/tarebeam, %s/tarebeam\n' \
 		"$(PREFIX_BIN)" "$(COPILOT_SKILLS)" "$(AGENTS_SKILLS)"
 

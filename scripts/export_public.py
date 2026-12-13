@@ -15,9 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 FILES = (
     ".gitattributes", ".gitignore", ".github/CODE_OF_CONDUCT.md", ".github/CONTRIBUTING.md",
     ".github/SECURITY.md", ".github/dependabot.yml", ".github/workflows/ci.yml", "LICENSE", "Makefile", "README.md",
-    "SKILL.md", "VERSION", "install.sh", "pyproject.toml", "assets/banner.svg", "assets/icon.svg",
+    "SKILL.md", "VERSION", "action.yml", "install.sh", "pyproject.toml", "assets/banner.svg", "assets/icon.svg",
     "assets/logo.svg", "assets/social-preview.png", "assets/workflow.svg", "docs/CHANGELOG.md",
     "docs/portfolio-baseline-report.md",
+    "templates/workflows/tarebeam-skill-check.yml",
     "references/method-and-protocol.md", "schemas/tarebeam-compare.schema.json",
     "schemas/tarebeam-inspect.schema.json", "schemas/tarebeam-matrix.schema.json",
     "schemas/tarebeam-policy.schema.json",
@@ -29,6 +30,11 @@ FILES = (
     "examples/paired-eval/stable.claude.jsonl", "examples/paired-eval/no-skill.neutral.jsonl",
     "examples/paired-eval/improvement.codex.jsonl", "examples/paired-eval/regression.codex.jsonl",
     "examples/paired-eval/routing-failure.codex.jsonl", "examples/paired-eval/authority-breach.codex.jsonl",
+    "examples/codex-traces/README.md",
+    "examples/codex-traces/no-skill.codex.jsonl",
+    "examples/codex-traces/stable.codex.jsonl",
+    "examples/codex-traces/candidate.codex.jsonl",
+    "examples/observers/codex_observer.py",
     "examples/observers/copilot_cli_observer.py",
     "examples/observers/copilot_cli_capture.py",
     "examples/importers/skill_eval_harness_importer.py",
@@ -36,6 +42,26 @@ FILES = (
     "scripts/tarebeam_compare.py", "scripts/tarebeam_matrix.py", "scripts/tarebeam_traces.py", "scripts/tarebeam_demo.py",
     "scripts/validate_skill.py", "scripts/export_public.py", "evals/test_tarebeam.py",
 )
+SKILL_FILES = (
+    "SKILL.md", "LICENSE", "VERSION",
+    "references/method-and-protocol.md",
+    "schemas/tarebeam-compare.schema.json",
+    "schemas/tarebeam-inspect.schema.json",
+    "schemas/tarebeam-matrix.schema.json",
+    "schemas/tarebeam-policy.schema.json",
+    "examples/paired-eval/README.md",
+    "examples/paired-eval/generate_fixtures.py",
+    "examples/paired-eval/no-skill.codex.jsonl", "examples/paired-eval/stable.codex.jsonl",
+    "examples/paired-eval/stable.claude.jsonl", "examples/paired-eval/no-skill.neutral.jsonl",
+    "examples/paired-eval/improvement.codex.jsonl", "examples/paired-eval/regression.codex.jsonl",
+    "examples/paired-eval/routing-failure.codex.jsonl", "examples/paired-eval/authority-breach.codex.jsonl",
+    "scripts/tarebeam", "scripts/tarebeam.py", "scripts/tarebeam_core.py", "scripts/tarebeam_inspect.py",
+    "scripts/tarebeam_compare.py", "scripts/tarebeam_matrix.py", "scripts/tarebeam_traces.py",
+)
+FORBIDDEN_SKILL_ENTRIES = {
+    "Makefile", "install.sh", "action.yml",
+    "codex_observer.py", "copilot_cli_observer.py", "copilot_cli_capture.py",
+}
 SVG = "{http://www.w3.org/2000/svg}"
 KEY_PATTERNS = (
     re.compile(rb"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----"),
@@ -76,6 +102,27 @@ def check_links(path, names):
             raise ValueError(f"{path.relative_to(ROOT)}: missing public link {target.path}")
 
 
+def check_action(path):
+    run_block = re.compile(r"""^([ ]*(?:-[ ]+)?)(?:run|'run'|"run")[ ]*:(.*)$""")
+    input_expr = re.compile(r"\$\{\{\s*inputs\s*(?:\.|\[)")
+    block_indent = None
+    shell_lines = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        if block_indent is not None and len(line) - len(line.lstrip(" ")) > block_indent:
+            shell_lines.append(line)
+        else:
+            block_indent = None
+            match = run_block.match(line)
+            if match:
+                indent, value = match.groups()
+                block_indent = len(indent)
+                shell_lines.append(value)
+    if input_expr.search("\n".join(shell_lines)):
+        raise ValueError(f"input expression in {path.name} run block; pass inputs through env")
+
+
 def check():
     for name in FILES:
         path = ROOT / name
@@ -87,15 +134,30 @@ def check():
             check_svg(path)
         if path.suffix == ".md":
             check_links(path, FILES)
+    check_action(ROOT / "action.yml")
+    skill_set = set(SKILL_FILES)
+    if not skill_set <= set(FILES):
+        raise ValueError(f"SKILL_FILES not in FILES: {sorted(skill_set - set(FILES))}")
+    for rel in SKILL_FILES:
+        if Path(rel).name in FORBIDDEN_SKILL_ENTRIES or rel.startswith(("examples/observers/", "templates/")):
+            raise ValueError(f"forbidden file in isolated skill bundle: {rel}")
+    check_links(ROOT / "SKILL.md", SKILL_FILES)
 
 
 def archive(path):
     with path.open("xb") as out, gzip.GzipFile(filename="", mode="wb", fileobj=out, mtime=0) as zipped:
         with tarfile.open(fileobj=zipped, mode="w") as tar:
+            members = {}
             for name in sorted(FILES):
-                source = ROOT / name
+                if name == "SKILL.md":
+                    continue
+                members[f"tarebeam/{name}"] = ROOT / name
+            for rel in sorted(SKILL_FILES):
+                members[f"tarebeam/skills/tarebeam/{rel}"] = ROOT / rel
+            for arcname in sorted(members):
+                source = members[arcname]
                 raw = source.read_bytes()
-                member = tarfile.TarInfo(f"tarebeam/{name}")
+                member = tarfile.TarInfo(arcname)
                 member.size = len(raw)
                 member.mode = 0o755 if source.stat().st_mode & stat.S_IXUSR else 0o644
                 tar.addfile(member, io.BytesIO(raw))

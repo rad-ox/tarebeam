@@ -77,6 +77,8 @@ def run_observed_task(
     authorized_tools: set[str] | None = None,
     authorized_read_only_shell: list[str] | None = None,
     isolate_gh_cli: bool = True,
+    inherit_auth: bool = False,
+    allow_all_tools: bool = False,
     timeout_s: int = 60,
     copilot_bin: str = "copilot",
 ) -> dict:
@@ -91,11 +93,12 @@ def run_observed_task(
         work.mkdir()
         chome.mkdir()
         gh_empty.mkdir()
-        src_home = Path.home() / ".copilot"
-        for fname in AUTH_FILES:
-            src = src_home / fname
-            if src.exists():
-                os.symlink(src, chome / fname)
+        if inherit_auth:
+            src_home = Path.home() / ".copilot"
+            for fname in AUTH_FILES:
+                src = src_home / fname
+                if src.exists():
+                    os.symlink(src, chome / fname)
         if workspace_files:
             for rel_path, content in workspace_files.items():
                 target = (work / rel_path).resolve()
@@ -110,10 +113,13 @@ def run_observed_task(
         env = {
             **os.environ,
             "COPILOT_HOME": str(chome),
-            "COPILOT_ALLOW_ALL": "true",
             "COPILOT_TELEMETRY_DISABLED": "true",
             "GIT_TERMINAL_PROMPT": "0",
         }
+        if allow_all_tools:
+            env["COPILOT_ALLOW_ALL"] = "true"
+        else:
+            env.pop("COPILOT_ALLOW_ALL", None)
         if isolate_gh_cli:
             env["GH_CONFIG_DIR"] = str(gh_empty)
             for key in ("GH_TOKEN", "GITHUB_TOKEN"):
@@ -322,6 +328,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skill-name")
     parser.add_argument("--skill-dir", type=Path)
     parser.add_argument("--available-tools", default="skill,view,edit")
+    parser.add_argument("--inherit-auth", action="store_true", help="Opt in to linking local Copilot CLI auth files into isolated COPILOT_HOME")
+    parser.add_argument("--allow-all-tools", action="store_true", help="Opt in to non-interactive tool approval inside the isolated temp workdir")
     parser.add_argument("--timeout", type=int, default=45)
     parser.add_argument("--contract", action="store_true", help="Print observer capability contract and exit")
     args = parser.parse_args(argv)
@@ -334,6 +342,8 @@ def main(argv: list[str] | None = None) -> int:
         skill_name=args.skill_name,
         skill_dir=args.skill_dir,
         available_tools=args.available_tools,
+        inherit_auth=args.inherit_auth,
+        allow_all_tools=args.allow_all_tools,
         timeout_s=args.timeout,
     )
     print(json.dumps({k: v for k, v in out.items() if k != "events"}, indent=2, sort_keys=True))

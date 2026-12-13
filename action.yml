@@ -1,0 +1,159 @@
+name: "Tarebeam Agent Skill Check"
+description: "Offline Agent Skill metadata inspection and paired trace comparison (Python 3.11+ stdlib, owner_decision: null, action_authority: none)."
+inputs:
+  command:
+    description: 'Check to run: "inspect" (zero traces required, default) or "compare" (paired JSONL traces).'
+    default: "inspect"
+  paths:
+    description: "Whitespace- or newline-separated skill files or directories for inspect (default: repository root)."
+    default: "."
+  max-tokens:
+    description: "Estimated token budget for inspect."
+    default: "1500"
+  require-authority-guard:
+    description: "Require explicit authority guards during inspect (true or false)."
+    default: "false"
+  base-traces:
+    description: "Stable-arm JSONL traces path (compare)."
+    default: ""
+  head-traces:
+    description: "Candidate-arm JSONL traces path (compare)."
+    default: ""
+  no-skill-traces:
+    description: "No-skill-arm JSONL traces path (compare)."
+    default: ""
+  manifest:
+    description: "Optional workload manifest JSON path (compare)."
+    default: ""
+  policy:
+    description: "Optional external policy JSON path (compare)."
+    default: ""
+  scope:
+    description: "Optional scope without policy: three_arm, two_arm_edit, or two_arm_new_skill."
+    default: ""
+  fpr-limit:
+    description: "Optional FPR upper-bound limit without policy (0..1)."
+    default: ""
+  adapter:
+    description: "Trace adapter: auto, copilot_cli, claude_code, codex, or neutral."
+    default: "auto"
+  format:
+    description: "Output format: md, pr-md, brief, or json (empty picks md for inspect and pr-md for compare)."
+    default: ""
+  mode:
+    description: 'shadow reports findings without blocking; gate fails on non-zero verdict. Tool/config errors (exit 3) fail in both modes.'
+    default: "shadow"
+  write-summary:
+    description: "Append the rendered report to the GitHub Step Summary."
+    default: "true"
+outputs:
+  verdict:
+    description: "pass, findings, or error."
+    value: ${{ steps.run.outputs.verdict }}
+  exit-code:
+    description: "Raw tarebeam CLI exit code before caller gating."
+    value: ${{ steps.run.outputs.exit-code }}
+  action-authority:
+    description: 'Always "none"; evaluation receipts never authorize merge or release.'
+    value: ${{ steps.run.outputs.action-authority }}
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        TB_COMMAND: ${{ inputs.command }}
+        TB_PATHS: ${{ inputs.paths }}
+        TB_MAX_TOKENS: ${{ inputs.max-tokens }}
+        TB_REQUIRE_GUARD: ${{ inputs.require-authority-guard }}
+        TB_BASE_TRACES: ${{ inputs.base-traces }}
+        TB_HEAD_TRACES: ${{ inputs.head-traces }}
+        TB_NO_SKILL_TRACES: ${{ inputs.no-skill-traces }}
+        TB_MANIFEST: ${{ inputs.manifest }}
+        TB_POLICY: ${{ inputs.policy }}
+        TB_SCOPE: ${{ inputs.scope }}
+        TB_FPR_LIMIT: ${{ inputs.fpr-limit }}
+        TB_ADAPTER: ${{ inputs.adapter }}
+        TB_FORMAT: ${{ inputs.format }}
+        TB_MODE: ${{ inputs.mode }}
+        TB_WRITE_SUMMARY: ${{ inputs.write-summary }}
+      run: |
+        python3 -I -B -X utf8 - <<'PY'
+        import os
+        from pathlib import Path
+        import shlex
+        import subprocess
+        import sys
+
+        action_path = Path(os.environ["ACTION_PATH"]).resolve()
+        cli = action_path / "scripts" / "tarebeam.py"
+        command = os.environ.get("TB_COMMAND", "inspect").strip() or "inspect"
+        mode = os.environ.get("TB_MODE", "shadow").strip() or "shadow"
+        write_summary = os.environ.get("TB_WRITE_SUMMARY", "true").strip().lower() == "true"
+        fmt = os.environ.get("TB_FORMAT", "").strip()
+
+        if command not in {"inspect", "compare"}:
+            print(f"tarebeam action: unsupported command {command!r} (expected inspect or compare)", file=sys.stderr)
+            raise SystemExit(3)
+        if mode not in {"shadow", "gate"}:
+            print(f"tarebeam action: unsupported mode {mode!r} (expected shadow or gate)", file=sys.stderr)
+            raise SystemExit(3)
+
+        argv = [sys.executable, "-B", str(cli), command]
+        if command == "inspect":
+            raw_paths = os.environ.get("TB_PATHS", ".").strip() or "."
+            paths = []
+            for line in raw_paths.splitlines():
+                paths.extend(shlex.split(line))
+            argv.extend(paths or ["."])
+            max_tokens = os.environ.get("TB_MAX_TOKENS", "1500").strip()
+            if max_tokens:
+                argv.extend(["--max-tokens", max_tokens])
+            if os.environ.get("TB_REQUIRE_GUARD", "false").strip().lower() == "true":
+                argv.append("--require-authority-guard")
+            argv.extend(["--format", fmt or "md"])
+        else:
+            head = os.environ.get("TB_HEAD_TRACES", "").strip()
+            if not head:
+                print("tarebeam action: head-traces is required when command=compare", file=sys.stderr)
+                raise SystemExit(3)
+            argv.extend(["--head-traces", head])
+            for env_key, flag in (
+                ("TB_BASE_TRACES", "--base-traces"),
+                ("TB_NO_SKILL_TRACES", "--no-skill-traces"),
+                ("TB_MANIFEST", "--manifest"),
+                ("TB_POLICY", "--policy"),
+                ("TB_SCOPE", "--scope"),
+                ("TB_FPR_LIMIT", "--fpr-limit"),
+                ("TB_ADAPTER", "--adapter"),
+            ):
+                val = os.environ.get(env_key, "").strip()
+                if val:
+                    argv.extend([flag, val])
+            argv.extend(["--format", fmt or "pr-md"])
+
+        proc = subprocess.run(argv, text=True, capture_output=True)
+        if proc.stdout:
+            sys.stdout.write(proc.stdout)
+        if proc.stderr:
+            sys.stderr.write(proc.stderr)
+
+        verdict = "pass" if proc.returncode == 0 else ("error" if proc.returncode >= 3 else "findings")
+        gh_out = os.environ.get("GITHUB_OUTPUT")
+        if gh_out:
+            with open(gh_out, "a", encoding="utf-8") as fh:
+                fh.write(f"verdict={verdict}\n")
+                fh.write(f"exit-code={proc.returncode}\n")
+                fh.write("action-authority=none\n")
+
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if write_summary and summary and proc.stdout.strip():
+            with open(summary, "a", encoding="utf-8") as fh:
+                fh.write(proc.stdout.rstrip() + "\n\n")
+
+        if proc.returncode >= 3:
+            raise SystemExit(proc.returncode)
+        if mode == "gate" and proc.returncode != 0:
+            raise SystemExit(proc.returncode)
+        PY

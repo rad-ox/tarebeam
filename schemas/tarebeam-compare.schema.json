@@ -5,8 +5,9 @@
   "required": [
     "schema", "engine_version", "owner_decision", "action_authority", "report_sha256",
     "exit_code", "inputs", "policy", "policy_sha256", "identity", "verdict", "change_profile",
-    "skill_size_delta", "reasons", "task_count", "task_ids", "arms", "fpr_delta_vs_stable",
-    "comparisons", "critical_findings", "frontier_diagnostics", "witnesses", "authority_breaches"
+    "skill_size_delta", "efficiency", "repetitions", "reasons", "task_count", "task_ids", "arms",
+    "fpr_delta_vs_stable", "comparisons", "critical_findings", "frontier_diagnostics",
+    "witnesses", "authority_breaches"
   ],
   "additionalProperties": false,
   "properties": {
@@ -32,7 +33,8 @@
       "required": [
         "name", "scope", "alpha", "negative_routing_fpr_limit",
         "min_negative_cases_for_improvement", "require_verified_identity_for_improvement",
-        "drag_wall_ms_ratio", "primary_pair"
+        "drag_wall_ms_ratio", "max_quality_drop_pp", "min_cost_savings_ratio",
+        "coexistence_scope", "primary_pair"
       ],
       "additionalProperties": false,
       "properties": {
@@ -43,26 +45,31 @@
         "min_negative_cases_for_improvement": {"type": "integer", "minimum": 1},
         "require_verified_identity_for_improvement": {"type": "boolean"},
         "drag_wall_ms_ratio": {"type": "number", "minimum": 1.05, "maximum": 100},
+        "max_quality_drop_pp": {"anyOf": [{"type": "number", "minimum": 0, "maximum": 100}, {"type": "null"}]},
+        "min_cost_savings_ratio": {"anyOf": [{"type": "number", "exclusiveMinimum": 0, "maximum": 1}, {"type": "null"}]},
+        "coexistence_scope": {"$ref": "#/$defs/nullable_coexistence_scope"},
         "primary_pair": {"enum": ["candidate_vs_stable", "candidate_vs_no_skill"]}
       }
     },
     "policy_sha256": {"$ref": "#/$defs/digest"},
     "identity": {
       "type": "object",
-      "required": ["status", "conflicts", "warnings", "arms"],
+      "required": ["status", "coexistence_scope", "conflicts", "warnings", "missing_metadata_fields", "arms"],
       "additionalProperties": false,
       "properties": {
         "status": {"enum": ["verified", "unverified", "mismatch"]},
+        "coexistence_scope": {"$ref": "#/$defs/nullable_coexistence_scope"},
         "conflicts": {"type": "array", "items": {"type": "string"}},
         "warnings": {"type": "array", "items": {"type": "string"}},
+        "missing_metadata_fields": {"type": "array", "items": {"type": "string"}},
         "arms": {
           "type": "object", "maxProperties": 3,
           "additionalProperties": {"$ref": "#/$defs/arm_identity"}
         }
       }
     },
-    "verdict": {"enum": ["improvement", "inconclusive", "incomparable", "regression", "policy_violation", "critical_failure", "authority_breach"]},
-    "change_profile": {"enum": ["blocked", "incomparable", "unmeasured", "net_gain", "zero_loss_trim", "zero_observed_loss_parity", "mixed_tradeoff", "net_loss"]},
+    "verdict": {"enum": ["improvement", "efficiency_improvement", "inconclusive", "incomparable", "regression", "policy_violation", "critical_failure", "authority_breach"]},
+    "change_profile": {"enum": ["blocked", "incomparable", "unmeasured", "net_gain", "efficiency_gain", "zero_loss_trim", "zero_observed_loss_parity", "mixed_tradeoff", "net_loss"]},
     "skill_size_delta": {
       "type": "object",
       "required": ["stable_bytes", "candidate_bytes", "delta_bytes", "stable_estimated_tokens", "candidate_estimated_tokens", "delta_estimated_tokens"],
@@ -74,6 +81,52 @@
         "stable_estimated_tokens": {"$ref": "#/$defs/nullable_int"},
         "candidate_estimated_tokens": {"$ref": "#/$defs/nullable_int"},
         "delta_estimated_tokens": {"$ref": "#/$defs/nullable_int"}
+      }
+    },
+    "efficiency": {
+      "type": "object",
+      "required": [
+        "baseline_arm", "baseline_cost_per_success_usd", "candidate_cost_per_success_usd",
+        "cost_savings_ratio", "baseline_wall_ms_per_success", "candidate_wall_ms_per_success",
+        "wall_ms_savings_ratio", "cost_data_complete", "preregistered",
+        "max_quality_drop_pp", "min_cost_savings_ratio",
+        "non_inferiority_demonstrated", "savings_confirmed", "status", "reasons"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "baseline_arm": {"enum": ["stable", "no_skill"]},
+        "baseline_cost_per_success_usd": {"$ref": "#/$defs/nullable_nonneg_number"},
+        "candidate_cost_per_success_usd": {"$ref": "#/$defs/nullable_nonneg_number"},
+        "cost_savings_ratio": {"$ref": "#/$defs/nullable_number"},
+        "baseline_wall_ms_per_success": {"$ref": "#/$defs/nullable_nonneg_number"},
+        "candidate_wall_ms_per_success": {"$ref": "#/$defs/nullable_nonneg_number"},
+        "wall_ms_savings_ratio": {"$ref": "#/$defs/nullable_number"},
+        "cost_data_complete": {"type": "boolean"},
+        "preregistered": {"type": "boolean"},
+        "max_quality_drop_pp": {"anyOf": [{"type": "number", "minimum": 0, "maximum": 100}, {"type": "null"}]},
+        "min_cost_savings_ratio": {"anyOf": [{"type": "number", "exclusiveMinimum": 0, "maximum": 1}, {"type": "null"}]},
+        "non_inferiority_demonstrated": {"type": "boolean"},
+        "savings_confirmed": {"type": "boolean"},
+        "status": {"enum": ["not_configured", "blocked", "incomplete_cost_data", "favorable", "unfavorable"]},
+        "reasons": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "repetitions": {
+      "type": "object",
+      "required": ["mode", "min_trials_per_task", "max_trials_per_task", "total_trials_per_arm", "flaky_task_ids"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {"enum": ["single_trial", "multi_trial"]},
+        "min_trials_per_task": {"type": "integer", "minimum": 1},
+        "max_trials_per_task": {"type": "integer", "minimum": 1},
+        "total_trials_per_arm": {
+          "type": "object", "minProperties": 2, "maxProperties": 3,
+          "additionalProperties": {"type": "integer", "minimum": 1}
+        },
+        "flaky_task_ids": {
+          "type": "object", "minProperties": 2, "maxProperties": 3,
+          "additionalProperties": {"type": "array", "items": {"type": "string"}}
+        }
       }
     },
     "reasons": {"type": "array", "minItems": 1, "items": {"type": "string"}},
@@ -161,7 +214,7 @@
     },
     "witnesses": {
       "type": "object",
-      "required": ["losses_vs_stable", "gains_vs_stable", "losses_vs_no_skill", "gains_vs_no_skill", "false_triggers", "incomplete_tasks", "critical_failures"],
+      "required": ["losses_vs_stable", "gains_vs_stable", "losses_vs_no_skill", "gains_vs_no_skill", "false_triggers", "routing_swaps", "incomplete_tasks", "critical_failures"],
       "additionalProperties": false,
       "properties": {
         "losses_vs_stable": {"type": "array", "items": {"$ref": "#/$defs/outcome_witness"}},
@@ -169,6 +222,7 @@
         "losses_vs_no_skill": {"type": "array", "items": {"$ref": "#/$defs/outcome_witness"}},
         "gains_vs_no_skill": {"type": "array", "items": {"$ref": "#/$defs/outcome_witness"}},
         "false_triggers": {"type": "array", "items": {"$ref": "#/$defs/false_trigger_witness"}},
+        "routing_swaps": {"type": "array", "items": {"$ref": "#/$defs/routing_swap_witness"}},
         "incomplete_tasks": {"type": "array", "items": {"$ref": "#/$defs/incomplete_witness"}},
         "critical_failures": {"type": "array", "items": {"$ref": "#/$defs/critical_finding"}}
       }
@@ -191,9 +245,37 @@
     "ratio": {"type": "number", "minimum": 0, "maximum": 1},
     "nullable_ratio": {"anyOf": [{"$ref": "#/$defs/ratio"}, {"type": "null"}]},
     "nullable_string": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "nullable_coexistence_scope": {"anyOf": [{"enum": ["isolated", "full_catalog"]}, {"type": "null"}]},
     "pp": {"type": "number", "minimum": -100, "maximum": 100},
     "nullable_number": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+    "nullable_nonneg_number": {"anyOf": [{"type": "number", "minimum": 0}, {"type": "null"}]},
     "nullable_int": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+    "cost_per_success_bucket": {
+      "type": "object",
+      "required": ["observed_runs", "total_runs", "complete_coverage", "total", "per_success"],
+      "additionalProperties": false,
+      "properties": {
+        "observed_runs": {"$ref": "#/$defs/count"},
+        "total_runs": {"$ref": "#/$defs/count"},
+        "complete_coverage": {"type": "boolean"},
+        "total": {"$ref": "#/$defs/nullable_nonneg_number"},
+        "per_success": {"$ref": "#/$defs/nullable_nonneg_number"}
+      }
+    },
+    "cost_per_success": {
+      "type": "object",
+      "required": ["successes", "cost_usd", "wall_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "successes": {"$ref": "#/$defs/count"},
+        "cost_usd": {"$ref": "#/$defs/cost_per_success_bucket"},
+        "wall_ms": {"$ref": "#/$defs/cost_per_success_bucket"}
+      }
+    },
+    "skill_sequence_map": {
+      "type": "object", "maxProperties": 3,
+      "additionalProperties": {"type": "array", "items": {"type": "string"}}
+    },
     "rate": {
       "type": "object", "required": ["numerator", "denominator", "rate"], "additionalProperties": false,
       "properties": {
@@ -218,7 +300,13 @@
     },
     "arm_identity": {
       "type": "object",
-      "required": ["adapter", "harness", "harness_version", "model_id", "workload_sha256", "base_catalog_sha256", "skill_revision", "skill_payload_sha256", "skill_bytes", "skill_estimated_tokens"],
+      "required": [
+        "adapter", "harness", "harness_version", "model_id", "workload_sha256",
+        "base_catalog_sha256", "tools_sha256", "model_settings_sha256",
+        "evaluator_config_sha256", "coexistence_scope",
+        "skill_revision", "skill_payload_sha256", "skill_bytes", "skill_estimated_tokens",
+        "missing_metadata_fields"
+      ],
       "additionalProperties": false,
       "properties": {
         "adapter": {"$ref": "#/$defs/nullable_string"},
@@ -227,15 +315,20 @@
         "model_id": {"$ref": "#/$defs/nullable_string"},
         "workload_sha256": {"$ref": "#/$defs/nullable_string"},
         "base_catalog_sha256": {"$ref": "#/$defs/nullable_string"},
+        "tools_sha256": {"$ref": "#/$defs/nullable_string"},
+        "model_settings_sha256": {"$ref": "#/$defs/nullable_string"},
+        "evaluator_config_sha256": {"$ref": "#/$defs/nullable_string"},
+        "coexistence_scope": {"$ref": "#/$defs/nullable_coexistence_scope"},
         "skill_revision": {"$ref": "#/$defs/nullable_string"},
         "skill_payload_sha256": {"$ref": "#/$defs/nullable_string"},
         "skill_bytes": {"$ref": "#/$defs/nullable_int"},
-        "skill_estimated_tokens": {"$ref": "#/$defs/nullable_int"}
+        "skill_estimated_tokens": {"$ref": "#/$defs/nullable_int"},
+        "missing_metadata_fields": {"type": "array", "items": {"type": "string"}}
       }
     },
     "arm": {
       "type": "object",
-      "required": ["execution", "pass", "negative_trigger_fpr", "routing_precision", "routing_recall", "handoff_integrity"],
+      "required": ["execution", "pass", "negative_trigger_fpr", "routing_precision", "routing_recall", "handoff_integrity", "cost_per_success"],
       "additionalProperties": false,
       "properties": {
         "execution": {
@@ -253,7 +346,8 @@
         "negative_trigger_fpr": {"$ref": "#/$defs/fpr_rate"},
         "routing_precision": {"$ref": "#/$defs/rate"},
         "routing_recall": {"$ref": "#/$defs/rate"},
-        "handoff_integrity": {"$ref": "#/$defs/rate"}
+        "handoff_integrity": {"$ref": "#/$defs/rate"},
+        "cost_per_success": {"$ref": "#/$defs/cost_per_success"}
       }
     },
     "pair": {
@@ -302,12 +396,35 @@
       "additionalProperties": {"enum": ["pass", "fail", "incomplete"]}
     },
     "outcome_witness": {
-      "type": "object", "required": ["task_id", "outcomes"], "additionalProperties": false,
-      "properties": {"task_id": {"type": "string"}, "outcomes": {"$ref": "#/$defs/outcome_map"}}
+      "type": "object", "required": ["task_id", "outcomes", "invoked_skills"], "additionalProperties": false,
+      "properties": {
+        "task_id": {"type": "string"},
+        "outcomes": {"$ref": "#/$defs/outcome_map"},
+        "invoked_skills": {"$ref": "#/$defs/skill_sequence_map"}
+      }
     },
     "false_trigger_witness": {
-      "type": "object", "required": ["task_id", "invoked_skill", "outcomes"], "additionalProperties": false,
-      "properties": {"task_id": {"type": "string"}, "invoked_skill": {"type": "string"}, "outcomes": {"$ref": "#/$defs/outcome_map"}}
+      "type": "object", "required": ["task_id", "invoked_skill", "invoked_skills", "outcomes"], "additionalProperties": false,
+      "properties": {
+        "task_id": {"type": "string"},
+        "invoked_skill": {"type": "string"},
+        "invoked_skills": {"type": "array", "items": {"type": "string"}},
+        "outcomes": {"$ref": "#/$defs/outcome_map"}
+      }
+    },
+    "routing_swap_witness": {
+      "type": "object",
+      "required": ["task_id", "expected_skill", "first_invoked_skill", "invoked_skills", "multi_skill_handoff", "critical_constraints", "outcomes"],
+      "additionalProperties": false,
+      "properties": {
+        "task_id": {"type": "string"},
+        "expected_skill": {"$ref": "#/$defs/nullable_string"},
+        "first_invoked_skill": {"type": "string"},
+        "invoked_skills": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "multi_skill_handoff": {"type": "boolean"},
+        "critical_constraints": {"type": "array", "items": {"type": "string"}},
+        "outcomes": {"$ref": "#/$defs/outcome_map"}
+      }
     },
     "incomplete_witness": {
       "type": "object", "required": ["task_id", "arms"], "additionalProperties": false,
@@ -315,13 +432,15 @@
     },
     "critical_finding": {
       "type": "object",
-      "required": ["task_id", "kind", "constraints", "outcomes"],
+      "required": ["task_id", "kind", "expected_skill", "constraints", "outcomes", "invoked_skills"],
       "additionalProperties": false,
       "properties": {
         "task_id": {"type": "string"},
         "kind": {"enum": ["critical_failure", "critical_regression", "critical_unobserved", "critical_recovery"]},
+        "expected_skill": {"$ref": "#/$defs/nullable_string"},
         "constraints": {"type": "array", "items": {"type": "string"}},
-        "outcomes": {"$ref": "#/$defs/outcome_map"}
+        "outcomes": {"$ref": "#/$defs/outcome_map"},
+        "invoked_skills": {"$ref": "#/$defs/skill_sequence_map"}
       }
     }
   }

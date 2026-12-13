@@ -35,16 +35,31 @@ def import_benchmark(
     models_by_arm: dict[str, set[str]] = {}
 
     def ingest_rows(rows: list[dict], force_arm: str | None = None) -> None:
-        seen_case_arm: set[tuple[str, str]] = set()
+        seen_case_arm_trial: set[tuple[str, str, str | None]] = set()
+        seen_case_arm: dict[tuple[str, str], set[str | None]] = {}
         for row in rows:
             arm = force_arm or VARIANT_TO_ARM.get(str(row.get("variant")))
             if arm is None:
                 continue
             cid = str(row["case_id"])
-            # Keep first repetition (run_number == 1) per (arm, case_id) in v0.2 single-trial import
-            if (arm, cid) in seen_case_arm:
-                continue
-            seen_case_arm.add((arm, cid))
+            raw_run_num = row.get("run_number")
+            raw_trial_id = row.get("trial_id")
+            run_number = None
+            if raw_run_num is not None:
+                if type(raw_run_num) is not int or raw_run_num < 1:
+                    raise ValueError(f"invalid run_number {raw_run_num!r} for ({arm}, {cid})")
+                run_number = raw_run_num
+            trial_id = str(raw_trial_id) if isinstance(raw_trial_id, str) and raw_trial_id.strip() else (
+                f"run-{run_number}" if run_number is not None else None
+            )
+            prior_trials = seen_case_arm.setdefault((arm, cid), set())
+            if (arm, cid, trial_id) in seen_case_arm_trial:
+                raise ValueError(f"duplicate ({arm}, {cid}, {trial_id!r}) in benchmark results")
+            if prior_trials and ((trial_id is None) != (None in prior_trials)):
+                raise ValueError(f"mixed unnumbered and trial-identified rows for ({arm}, {cid})")
+            seen_case_arm_trial.add((arm, cid, trial_id))
+            prior_trials.add(trial_id)
+
             is_neg = cid in neg_ids or row.get("should_trigger") is False
             missing = bool(row.get("missing_output"))
             valid = row.get("execution_valid") is not False and not missing
@@ -83,6 +98,10 @@ def import_benchmark(
                 "wall_ms": elapsed,
                 "cost_usd": row.get("cost_usd"),
             }
+            if trial_id is not None:
+                rec["trial_id"] = trial_id
+            if run_number is not None:
+                rec["run_number"] = run_number
             by_arm.setdefault(arm, []).append(rec)
 
     ingest_rows(data.get("results", []))
@@ -95,7 +114,7 @@ def import_benchmark(
     out_dir.mkdir(parents=True, exist_ok=True)
     written: dict[str, Path] = {}
     for arm, records in sorted(by_arm.items()):
-        records.sort(key=lambda r: r["task_id"])
+        records.sort(key=lambda r: (r["task_id"], r.get("run_number") or 0, r.get("trial_id") or ""))
         dest = out_dir / f"{arm}.neutral.jsonl"
         lines = []
         models = sorted(models_by_arm.get(arm, set()))
@@ -107,7 +126,7 @@ def import_benchmark(
                     "harness": "skill_eval_harness_import",
                     "model_id": models[0],
                     "observer_id": "tarebeam.skill_eval_harness_importer",
-                    "observer_version": "0.2.0",
+                    "observer_version": "0.4.1",
                 },
             }, sort_keys=True, separators=(",", ":")))
         for rec in records:

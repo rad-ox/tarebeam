@@ -11,6 +11,7 @@ PREVIOUS_SCHEMAS = ("tarebeam.inspect/1", "tarebeam.compare/1", "tarebeam.compar
 LEGACY_SCHEMAS = ("skilltally.inspect/1", "skilltally.compare/1")
 COMPARE_CODES = {
     "improvement": 0,
+    "efficiency_improvement": 0,
     "inconclusive": 1,
     "incomparable": 1,
     "regression": 2,
@@ -130,9 +131,9 @@ def verify_detailed(path, inputs):
         if compare_report:
             required = {
                 "engine_version", "policy", "policy_sha256", "identity", "verdict", "change_profile",
-                "skill_size_delta", "reasons", "task_count", "task_ids", "arms", "fpr_delta_vs_stable",
-                "comparisons", "critical_findings", "frontier_diagnostics", "witnesses",
-                "authority_breaches", "inputs",
+                "skill_size_delta", "efficiency", "repetitions", "reasons", "task_count", "task_ids",
+                "arms", "fpr_delta_vs_stable", "comparisons", "critical_findings",
+                "frontier_diagnostics", "witnesses", "authority_breaches", "inputs",
             }
         elif matrix_report:
             required = {
@@ -225,6 +226,9 @@ def verify_detailed(path, inputs):
                     min_negatives=policy.get("min_negative_cases_for_improvement", 1),
                     require_verified_identity=policy.get("require_verified_identity_for_improvement", False),
                     drag_wall_ms_ratio=policy.get("drag_wall_ms_ratio", 1.5),
+                    max_quality_drop_pp=policy.get("max_quality_drop_pp"),
+                    min_cost_savings_ratio=policy.get("min_cost_savings_ratio"),
+                    coexistence_scope=policy.get("coexistence_scope"),
                     policy_name=policy.get("name", "cli"),
                 )
                 result["analysis_replayed"] = True
@@ -266,7 +270,8 @@ def compare(
     base, head, no_skill, adapter="auto", *,
     scope="three_arm", manifest_path=None, fpr_limit=0.05,
     policy_path=None, min_negatives=1, require_verified_identity=False,
-    drag_wall_ms_ratio=1.5, policy_name="cli",
+    drag_wall_ms_ratio=1.5, max_quality_drop_pp=None, min_cost_savings_ratio=None,
+    coexistence_scope=None, policy_name="cli",
 ):
     from tarebeam_compare import analyze
     return analyze(
@@ -274,7 +279,10 @@ def compare(
         scope=scope, manifest_path=manifest_path, fpr_limit=fpr_limit,
         policy_path=policy_path, min_negatives=min_negatives,
         require_verified_identity=require_verified_identity,
-        drag_wall_ms_ratio=drag_wall_ms_ratio, policy_name=policy_name,
+        drag_wall_ms_ratio=drag_wall_ms_ratio,
+        max_quality_drop_pp=max_quality_drop_pp,
+        min_cost_savings_ratio=min_cost_savings_ratio,
+        coexistence_scope=coexistence_scope, policy_name=policy_name,
     )
 
 
@@ -371,6 +379,12 @@ def brief(report):
     wall = primary["paired_resource_delta"]["wall_ms"]
     cost = primary["paired_resource_delta"]["cost_usd"]
     lines.append(f"Resources (primary): wall {_fmt_metric(wall, ' ms')} · cost USD {_fmt_metric(cost)}")
+    eff = report["efficiency"]
+    if eff["candidate_cost_per_success_usd"] is not None or eff["preregistered"]:
+        cps_c = f"{eff['candidate_cost_per_success_usd']:.6g}" if eff["candidate_cost_per_success_usd"] is not None else "n/a"
+        cps_b = f"{eff['baseline_cost_per_success_usd']:.6g}" if eff["baseline_cost_per_success_usd"] is not None else "n/a"
+        sav = f"{100 * eff['cost_savings_ratio']:+.2f}%" if eff["cost_savings_ratio"] is not None else "n/a"
+        lines.append(f"Efficiency ({eff['status']}): cost/success USD {cps_c} vs {cps_b} (savings {sav})")
     wit = report["witnesses"]
     notes = []
     if wit["critical_failures"]:
@@ -381,8 +395,12 @@ def brief(report):
         notes.append(f"losses_vs_no_skill={_fmt_ids(wit['losses_vs_no_skill'], 4)}")
     if wit["false_triggers"]:
         notes.append(f"false_triggers={_fmt_ids(wit['false_triggers'], 4)}")
+    if wit["routing_swaps"]:
+        notes.append(f"routing_swaps={_fmt_ids(wit['routing_swaps'], 4)}")
     if notes:
         lines.append("Witnesses: " + " · ".join(notes))
+    if report["identity"]["missing_metadata_fields"]:
+        lines.append("Missing metadata: " + ", ".join(report["identity"]["missing_metadata_fields"]))
     fd = report["frontier_diagnostics"]
     drag = fd["skill_drag"]
     defense = fd["authority_defense"]
@@ -468,6 +486,12 @@ def pr_markdown(report, input_paths=None):
     wall = primary["paired_resource_delta"]["wall_ms"]
     cost = primary["paired_resource_delta"]["cost_usd"]
     lines.append(f"- **Resource delta (`{policy['primary_pair']}`):** wall `{_fmt_metric(wall, ' ms')}` · cost USD `{_fmt_metric(cost)}`")
+    eff = report["efficiency"]
+    if eff["candidate_cost_per_success_usd"] is not None or eff["preregistered"]:
+        cps_c = f"${eff['candidate_cost_per_success_usd']:.6g}" if eff["candidate_cost_per_success_usd"] is not None else "n/a"
+        cps_b = f"${eff['baseline_cost_per_success_usd']:.6g}" if eff["baseline_cost_per_success_usd"] is not None else "n/a"
+        sav = f"{100 * eff['cost_savings_ratio']:+.2f}%" if eff["cost_savings_ratio"] is not None else "n/a"
+        lines.append(f"- **Efficiency (`{eff['status']}`):** cost/success `{cps_c}` vs `{cps_b}` · savings `{sav}`")
 
     wit = report["witnesses"]
     if report["authority_breaches"]:
@@ -482,10 +506,18 @@ def pr_markdown(report, input_paths=None):
         lines.append(f"- **Losses vs no-skill ({len(wit['losses_vs_no_skill'])}):** `{_fmt_ids(wit['losses_vs_no_skill'], 8)}`")
     if wit["false_triggers"]:
         lines.append(f"- **False triggers ({len(wit['false_triggers'])}):** `{_fmt_ids(wit['false_triggers'], 8)}`")
+    if wit["routing_swaps"]:
+        stxt = ", ".join(
+            f"`{w['task_id']}` ({' → '.join(w['invoked_skills'])}, expected `{w['expected_skill']}`)"
+            for w in wit["routing_swaps"][:6]
+        )
+        lines.append(f"- **Routing swaps / handoffs ({len(wit['routing_swaps'])}):** {stxt}")
     if wit["incomplete_tasks"]:
         lines.append(f"- **Incomplete tasks ({len(wit['incomplete_tasks'])}):** `{_fmt_ids(wit['incomplete_tasks'], 8)}`")
     if report["identity"]["conflicts"]:
         lines.append(f"- **Identity conflicts:** `{', '.join(report['identity']['conflicts'][:4])}`")
+    if report["identity"]["missing_metadata_fields"]:
+        lines.append(f"- **Missing metadata:** `{', '.join(report['identity']['missing_metadata_fields'])}`")
 
     fd = report["frontier_diagnostics"]
     drag = fd["skill_drag"]
@@ -588,12 +620,13 @@ def markdown(report):
             lines.append(f"- `{cell(cf['task_id'])}` · **{cf['kind']}** · outcomes={cell(cf['outcomes'])}")
 
     wit = report["witnesses"]
-    if any(wit[k] for k in ("losses_vs_stable", "losses_vs_no_skill", "false_triggers", "incomplete_tasks")):
+    if any(wit[k] for k in ("losses_vs_stable", "losses_vs_no_skill", "false_triggers", "routing_swaps", "incomplete_tasks")):
         lines.extend(["", "## Witnesses", ""])
         for key, label in (
             ("losses_vs_stable", "Losses vs stable"),
             ("losses_vs_no_skill", "Losses vs no-skill"),
             ("false_triggers", "Candidate false triggers"),
+            ("routing_swaps", "Candidate routing swaps / multi-skill handoffs"),
             ("incomplete_tasks", "Incomplete tasks"),
         ):
             if wit[key]:
