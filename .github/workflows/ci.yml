@@ -69,7 +69,7 @@ jobs:
           python-version: "3.14"
       - name: Docs, SVG & skill fast path
         if: ${{ needs.scope.outputs.docs_only == 'true' }}
-        run: PYTHONDONTWRITEBYTECODE=1 make check-no-keys check-svg skill-check
+        run: PYTHONDONTWRITEBYTECODE=1 make check-no-keys svg-check skill-check
       - name: Run full offline CI suite
         if: ${{ needs.scope.outputs.docs_only != 'true' }}
         run: PYTHONDONTWRITEBYTECODE=1 make ci
