@@ -133,7 +133,7 @@ make ci
 
 Runs secret checks, SVG and skill validation, the 30-second demo, offline installer checks, the MIT export audit, and the full test suite.
 
-**Preview limits:** `v0.4.1` is an initial public preview. The `copilot_cli` adapter has been exercised on 624 live isolated runs (`claude-haiku-4.5` and `gpt-6.3-astra`), while `claude_code` and `codex` adapters are currently validated on structured fixtures only; independent third-party PR pilots remain open. Tarebeam trusts independently collected oracle labels and never executes models, signs receipts, or authorizes action.
+**Preview limits:** `v0.5.0` is a public preview. The `copilot_cli` adapter has been exercised on 624 live isolated runs (`claude-haiku-4.5` and `gpt-6.3-astra`), while `claude_code` and `codex` adapters are currently validated on structured fixtures only; independent third-party PR pilots remain open. Tarebeam trusts independently collected oracle labels and never executes models, signs receipts, or authorizes action.
 
 ---
 

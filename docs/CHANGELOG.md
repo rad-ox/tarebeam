@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 (2026-12-14)
+
+- **Efficiency non-inferiority & multi-trial identity:** Added efficiency non-inferiority checks, multi-trial run identity handling, and catalog coexistence checks across `tarebeam.compare/4` and `tarebeam.inspect/2`.
+- **Codex observer & trace fixtures:** Added `examples/observers/codex_observer.py` with structured `examples/codex-traces/` fixtures and made observer flags opt-in.
+- **GitHub Action & isolated skill bundle:** Exposed root composite `action.yml` with `templates/workflows/tarebeam-eval.yml`, isolated the public Agent Skill bundle under `skills/tarebeam/` in `scripts/export_public.py`, and updated public export/CI checks for the isolated layout.
+
 ## 0.4.1
 
 - Added two live Copilot CLI 1.0.125 events observed across the 624-run portfolio campaign (`session.managed_settings_resolved` and transient retryable `model.call_failure`) to the `copilot_cli` adapter.

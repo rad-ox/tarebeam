@@ -4,7 +4,7 @@ import re
 
 from tarebeam_core import SCHEMAS, digest, seal, strict_json, verify_detailed
 
-ENGINE_VERSION = "0.4.1"
+ENGINE_VERSION = "0.5.0"
 TIER_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 
 

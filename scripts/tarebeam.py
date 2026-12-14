@@ -2,7 +2,7 @@
 """Command-line entry point; load the analysis kernel only after parsing."""
 import sys
 
-VERSION = "0.4.1"
+VERSION = "0.5.0"
 ADAPTERS = ("auto", "copilot_cli", "claude_code", "codex", "neutral")
 SCOPES = ("three_arm", "two_arm_edit", "two_arm_new_skill")
 COEXISTENCE_SCOPES = ("isolated", "full_catalog")

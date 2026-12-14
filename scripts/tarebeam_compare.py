@@ -7,7 +7,7 @@ from statistics import mean, median
 from tarebeam_core import SCHEMAS, canonical, digest, seal, strict_json
 from tarebeam_traces import ARMS, COEXISTENCE_SCOPES, METRICS, Task, read_traces
 
-ENGINE_VERSION = "0.4.1"
+ENGINE_VERSION = "0.5.0"
 ALPHA_DENOMINATOR = 20
 FPR_LIMIT = 0.05
 DEFAULT_DRAG_WALL_MS_RATIO = 1.5
