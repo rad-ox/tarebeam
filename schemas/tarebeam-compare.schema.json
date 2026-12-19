@@ -18,12 +18,12 @@
     "report_sha256": {"$ref": "#/$defs/digest"},
     "exit_code": {"enum": [0, 1, 2]},
     "inputs": {
-      "type": "array", "minItems": 2, "maxItems": 5,
+      "type": "array", "minItems": 2, "maxItems": 6,
       "items": {
         "type": "object", "required": ["role", "adapter", "sha256"], "additionalProperties": false,
         "properties": {
-          "role": {"enum": ["base", "head", "no_skill", "manifest", "policy"]},
-          "adapter": {"enum": ["copilot_cli", "claude_code", "codex", "neutral", "manifest", "policy"]},
+          "role": {"enum": ["base", "head", "no_skill", "manifest", "policy", "harness_profile"]},
+          "adapter": {"enum": ["copilot_cli", "claude_code", "codex", "neutral", "manifest", "policy", "harness_profile"]},
           "sha256": {"$ref": "#/$defs/digest"}
         }
       }

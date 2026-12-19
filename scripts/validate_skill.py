@@ -9,7 +9,7 @@ from tarebeam_core import AUTHORITY, inspect, pretty
 from tarebeam_inspect import excluded_by, routing_text
 
 ROOT = Path(__file__).resolve().parents[1]
-SIBLINGS = ("drift", "countergreen", "assertide", "keelpin", "riskweir", "walden", "skill-authoring")
+SIBLINGS = ("riskweir", "assertide", "skill-authoring")
 
 
 def main():

@@ -1,0 +1,15 @@
+{
+  "schema": "tarebeam.harness-profile/1",
+  "name": "copilot-cli-1.0.129-ext",
+  "harness": "copilot_cli",
+  "harness_version_range": ">=1.0.129",
+  "benign_lifecycle_events": [
+    "assistant.turn_retry",
+    "session.compaction_start",
+    "session.compaction_complete"
+  ],
+  "terminal_failure_events": [],
+  "extra_mutation_tool_patterns": [],
+  "extra_shell_tool_patterns": [],
+  "unknown_event_mode": "fail_closed"
+}

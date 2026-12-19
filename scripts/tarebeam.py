@@ -2,21 +2,22 @@
 """Command-line entry point; load the analysis kernel only after parsing."""
 import sys
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 ADAPTERS = ("auto", "copilot_cli", "claude_code", "codex", "neutral")
 SCOPES = ("three_arm", "two_arm_edit", "two_arm_new_skill")
 COEXISTENCE_SCOPES = ("isolated", "full_catalog")
 
-HELP = """usage: tarebeam [-h] [--version] {inspect,compare,matrix,verify,doctor} ...
+HELP = """usage: tarebeam [-h] [--version] {inspect,compare,matrix,verify,export-evidence,doctor} ...
 
 Offline Agent Skill assurance
 
 commands:
-  inspect   Inspect local skill metadata and routing
-  compare   Compare paired offline task traces
-  matrix    Synthesize verified compare receipts across model tiers
-  verify    Verify a local report receipt
-  doctor    Show the local runtime and supported adapters
+  inspect          Inspect local skill metadata and routing
+  compare          Compare paired offline task traces
+  matrix           Synthesize verified compare receipts across model tiers
+  verify           Verify a local report receipt or evidence/1 envelope
+  export-evidence  Export an advisory evidence/1 (tarebeam.eval@1) envelope
+  doctor           Show the local runtime and supported adapters
 
 options:
   -h, --help  Show this help message
@@ -56,6 +57,7 @@ def main(argv=None):
     compare.add_argument("--no-skill-traces")
     compare.add_argument("--manifest")
     compare.add_argument("--policy")
+    compare.add_argument("--harness-profile", help="external tarebeam.harness-profile/1 JSON extending client event rules")
     compare.add_argument("--scope", choices=SCOPES, default=None)
     compare.add_argument("--coexistence-scope", choices=COEXISTENCE_SCOPES, default=None)
     compare.add_argument("--fpr-limit", type=float, default=None)
@@ -66,14 +68,26 @@ def main(argv=None):
     matrix_cmd.add_argument("--receipt", action="append", required=True, help="tier=path (repeat at least twice)")
     matrix_cmd.add_argument("--format", choices=("brief", "md", "pr-md", "json", "both"), default="brief")
 
-    verify = commands.add_parser("verify", help="Verify a local report receipt")
+    verify = commands.add_parser("verify", help="Verify a local report receipt or evidence/1 envelope")
     verify.add_argument("--report", required=True)
     verify.add_argument("--input", action="extend", nargs="+", default=[])
     verify.add_argument("--json", action="store_true")
 
+    export_ev = commands.add_parser(
+        "export-evidence",
+        help="Export an advisory evidence/1 (tarebeam.eval@1) envelope (RFC 8785 JCS)",
+    )
+    export_ev.add_argument("--report", required=True)
+    export_ev.add_argument("--input", action="extend", nargs="+", default=[])
+    export_ev.add_argument("--oracle-mode", choices=("executable", "judge", "mixed"), default=None)
+    export_ev.add_argument("--judge-disagreements", type=int, default=None)
+    export_ev.add_argument("--format", choices=("json", "jcs"), default="json")
+    export_ev.add_argument("--output", default=None)
+
     doctor = commands.add_parser("doctor", help="Show the local runtime, adapters, or preflight traces")
     doctor.add_argument("--check-traces", action="extend", nargs="+", default=[])
     doctor.add_argument("--manifest")
+    doctor.add_argument("--harness-profile", help="external tarebeam.harness-profile/1 JSON extending client event rules")
     doctor.add_argument("--adapter", choices=ADAPTERS, default="auto")
     doctor.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
@@ -94,7 +108,10 @@ def main(argv=None):
             if args.check_traces:
                 preflight = {
                     "version": VERSION,
-                    **core.check_traces_preflight(args.check_traces, args.manifest, args.adapter),
+                    **core.check_traces_preflight(
+                        args.check_traces, args.manifest, args.adapter,
+                        harness_profile_path=args.harness_profile,
+                    ),
                     **core.AUTHORITY,
                 }
                 if args.json:
@@ -114,6 +131,21 @@ def main(argv=None):
             detailed = core.verify_detailed(args.report, args.input)
             print(core.pretty(detailed) if args.json else detailed["reason"])
             return 0 if detailed["valid"] else 2
+        if args.command == "export-evidence":
+            from pathlib import Path
+            from tarebeam_evidence import export_evidence, jcs_canonical
+            envelope = export_evidence(
+                args.report,
+                args.input,
+                oracle_mode=args.oracle_mode,
+                judge_disagreements=args.judge_disagreements,
+            )
+            rendered = jcs_canonical(envelope).decode("utf-8") if args.format == "jcs" else core.pretty(envelope)
+            if args.output:
+                Path(args.output).write_text(rendered + "\n", encoding="utf-8")
+            else:
+                print(rendered)
+            return 0
         if args.command == "inspect":
             report = core.inspect(args.paths, args.max_tokens, args.require_authority_guard)
             input_paths = None
@@ -131,9 +163,13 @@ def main(argv=None):
                 fpr_limit=0.05 if args.fpr_limit is None else args.fpr_limit,
                 policy_path=args.policy,
                 coexistence_scope=args.coexistence_scope,
+                harness_profile_path=args.harness_profile,
             )
             input_paths = [
-                p for p in (args.base_traces, args.head_traces, args.no_skill_traces, args.manifest, args.policy) if p
+                p for p in (
+                    args.base_traces, args.head_traces, args.no_skill_traces,
+                    args.manifest, args.policy, args.harness_profile,
+                ) if p
             ]
         if args.format in ("brief", "both"):
             print(core.brief(report), file=sys.stderr if args.format == "both" else sys.stdout)

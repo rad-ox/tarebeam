@@ -14,15 +14,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Pin rad-ox/tarebeam to a release commit SHA in production.
-      - uses: rad-ox/tarebeam@main
+      # Pin rad-ox/tarebeam to a release tag (or release commit SHA in production).
+      - uses: rad-ox/tarebeam@v0.6.0
         with:
           command: inspect
           paths: skills
           mode: shadow
           write-summary: "true"
       # Optional: compare captured paired traces on PRs with eval artifacts:
-      # - uses: rad-ox/tarebeam@main
+      # - uses: rad-ox/tarebeam@v0.6.0
       #   with:
       #     command: compare
       #     base-traces: traces/stable.jsonl

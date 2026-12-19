@@ -109,6 +109,9 @@ def verify_detailed(path, inputs):
             result["reason"] = "Unrecognized report schema"
             return result
         schema = report.get("schema")
+        if schema == "evidence/1":
+            from tarebeam_evidence import verify_evidence
+            return verify_evidence(path, inputs)
         if schema in LEGACY_SCHEMAS:
             result["reason"] = "Unsupported legacy Skilltally v0.1 receipt schema"
             return result
@@ -204,7 +207,7 @@ def verify_detailed(path, inputs):
                 if len(roles) != len(entries):
                     result["reason"] = "Invalid comparison input roles"
                     return result
-                trace_roles = set(roles) - {"manifest", "policy"}
+                trace_roles = set(roles) - {"manifest", "policy", "harness_profile"}
                 scope = policy.get("scope")
                 valid_role_sets = {
                     "three_arm": ({"base", "head"}, {"base", "head", "no_skill"}),
@@ -230,6 +233,7 @@ def verify_detailed(path, inputs):
                     min_cost_savings_ratio=policy.get("min_cost_savings_ratio"),
                     coexistence_scope=policy.get("coexistence_scope"),
                     policy_name=policy.get("name", "cli"),
+                    harness_profile_path=roles.get("harness_profile"),
                 )
                 result["analysis_replayed"] = True
                 if replay["report_sha256"] != fingerprint:
@@ -271,7 +275,7 @@ def compare(
     scope="three_arm", manifest_path=None, fpr_limit=0.05,
     policy_path=None, min_negatives=1, require_verified_identity=False,
     drag_wall_ms_ratio=1.5, max_quality_drop_pp=None, min_cost_savings_ratio=None,
-    coexistence_scope=None, policy_name="cli",
+    coexistence_scope=None, policy_name="cli", harness_profile_path=None,
 ):
     from tarebeam_compare import analyze
     return analyze(
@@ -283,12 +287,13 @@ def compare(
         max_quality_drop_pp=max_quality_drop_pp,
         min_cost_savings_ratio=min_cost_savings_ratio,
         coexistence_scope=coexistence_scope, policy_name=policy_name,
+        harness_profile_path=harness_profile_path,
     )
 
 
-def check_traces_preflight(paths, manifest_path=None, adapter="auto"):
+def check_traces_preflight(paths, manifest_path=None, adapter="auto", harness_profile_path=None):
     from tarebeam_compare import check_traces_preflight as preflight
-    return preflight(paths, manifest_path=manifest_path, adapter=adapter)
+    return preflight(paths, manifest_path=manifest_path, adapter=adapter, harness_profile_path=harness_profile_path)
 
 
 def _fmt_ids(items, limit=6):

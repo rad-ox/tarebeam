@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 (2026-12-19)
+
+- **Advisory `evidence/1` export (`tarebeam.eval@1`):** Added RFC 8785 JCS advisory evidence export (`tarebeam export-evidence`) preserving `owner_decision: null`, `action_authority: "none"`, `oracle_mode`, `judge_disagreement`, and `lost_constraints`.
+- **Reproducible multi-runner holdout & live capture sanitizer:** Added offline deterministic holdout replay (`examples/multi-runner-holdout/run_holdout.py` across Codex, Claude Code, and Copilot) plus opt-in live capture planner and trace sanitizer (`run_live_capture.py`).
+- **External pinned harness profiles (`tarebeam.harness-profile/1`):** Added additive `--harness-profile` support on `compare` and `doctor --check-traces` with SHA-256 receipt pinning and `verify` replay, fail-closed `PROTECTED_EVENTS` barrier, `unknown_event_mode` (`fail_closed` | `advisory` blocking promotion), starter profiles for Copilot CLI / Claude Code / Codex, and Copilot CLI 1.0.129 `assistant.turn_retry` support.
+
 ## 0.5.0 (2026-12-14)
 
 - **Efficiency non-inferiority & multi-trial identity:** Added efficiency non-inferiority checks, multi-trial run identity handling, and catalog coexistence checks across `tarebeam.compare/4` and `tarebeam.inspect/2`.

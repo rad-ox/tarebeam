@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tarebeam advisory evidence/1 envelope (tarebeam.eval@1)",
+  "type": "object",
+  "required": [
+    "schema",
+    "profile",
+    "engine_version",
+    "canonicalization",
+    "advisory",
+    "owner_decision",
+    "action_authority",
+    "source",
+    "claim_scope",
+    "trace_integrity",
+    "label_reliability",
+    "diagnostics",
+    "claim_limits",
+    "envelope_sha256"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "evidence/1"},
+    "profile": {"const": "tarebeam.eval@1"},
+    "engine_version": {"type": "string", "minLength": 1},
+    "canonicalization": {"const": "rfc8785-jcs"},
+    "advisory": {"const": true},
+    "owner_decision": {"const": null},
+    "action_authority": {"const": "none"},
+    "envelope_sha256": {"$ref": "#/$defs/digest"},
+    "source": {
+      "type": "object",
+      "required": [
+        "receipt_schema",
+        "receipt_sha256",
+        "policy_name",
+        "policy_sha256",
+        "scope",
+        "verdict",
+        "change_profile",
+        "exit_code"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "receipt_schema": {"enum": ["tarebeam.compare/4", "tarebeam.matrix/1"]},
+        "receipt_sha256": {"$ref": "#/$defs/digest"},
+        "policy_name": {"$ref": "#/$defs/nullable_string"},
+        "policy_sha256": {"anyOf": [{"$ref": "#/$defs/digest"}, {"type": "null"}]},
+        "scope": {"enum": ["three_arm", "two_arm_edit", "two_arm_new_skill", "multi_tier_matrix"]},
+        "verdict": {"type": "string", "minLength": 1},
+        "change_profile": {"$ref": "#/$defs/nullable_string"},
+        "exit_code": {"enum": [0, 1, 2]}
+      }
+    },
+    "claim_scope": {
+      "type": "object",
+      "required": [
+        "runners",
+        "models",
+        "runner_model_pairs",
+        "coexistence_scope",
+        "workload_sha256",
+        "stable_skill_payload_sha256",
+        "candidate_skill_payload_sha256",
+        "task_count",
+        "negative_case_count",
+        "trial_mode",
+        "bounded_to_observed_runners_and_models",
+        "cannot_generalize_to_untested_runners"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "runners": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "models": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "runner_model_pairs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["runner", "model"],
+            "additionalProperties": false,
+            "properties": {
+              "runner": {"type": "string", "minLength": 1},
+              "model": {"type": "string", "minLength": 1}
+            }
+          }
+        },
+        "coexistence_scope": {"anyOf": [{"enum": ["isolated", "full_catalog"]}, {"type": "null"}]},
+        "workload_sha256": {"$ref": "#/$defs/nullable_string"},
+        "stable_skill_payload_sha256": {"$ref": "#/$defs/nullable_string"},
+        "candidate_skill_payload_sha256": {"$ref": "#/$defs/nullable_string"},
+        "task_count": {"type": "integer", "minimum": 1},
+        "negative_case_count": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+        "trial_mode": {"anyOf": [{"enum": ["single_trial", "multi_trial"]}, {"type": "null"}]},
+        "bounded_to_observed_runners_and_models": {"const": true},
+        "cannot_generalize_to_untested_runners": {"const": true}
+      }
+    },
+    "trace_integrity": {
+      "type": "object",
+      "required": [
+        "receipt_digest_valid",
+        "input_digests_valid",
+        "analysis_replayed",
+        "experiment_identity_status",
+        "experiment_identity_verified",
+        "capture_completeness",
+        "provenance_status",
+        "inputs",
+        "proves_label_validity"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "receipt_digest_valid": {"const": true},
+        "input_digests_valid": {"anyOf": [{"type": "boolean"}, {"type": "null"}]},
+        "analysis_replayed": {"type": "boolean"},
+        "experiment_identity_status": {"enum": ["verified", "unverified", "mismatch"]},
+        "experiment_identity_verified": {"type": "boolean"},
+        "capture_completeness": {"enum": ["complete", "partial", "unknown"]},
+        "provenance_status": {"const": "unverified"},
+        "inputs": {"type": "array", "minItems": 2, "items": {"type": "object"}},
+        "proves_label_validity": {"const": false}
+      }
+    },
+    "label_reliability": {
+      "type": "object",
+      "required": [
+        "oracle_mode",
+        "oracle_provenance",
+        "oracle_mode_counts",
+        "executable_oracle_coverage",
+        "judge_disagreements",
+        "trace_integrity_does_not_establish_label_reliability",
+        "advisory_claim_ceiling"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "oracle_mode": {"anyOf": [{"enum": ["executable", "judge", "mixed"]}, {"type": "null"}]},
+        "oracle_provenance": {"enum": ["trace_observed", "caller_declared", "unverified"]},
+        "oracle_mode_counts": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["executable", "judge", "mixed", "unlabeled"],
+              "additionalProperties": false,
+              "properties": {
+                "executable": {"type": "integer", "minimum": 0},
+                "judge": {"type": "integer", "minimum": 0},
+                "mixed": {"type": "integer", "minimum": 0},
+                "unlabeled": {"type": "integer", "minimum": 0}
+              }
+            },
+            {"type": "null"}
+          ]
+        },
+        "executable_oracle_coverage": {
+          "anyOf": [
+            {
+              "type": "object",
+              "required": ["numerator", "denominator", "rate"],
+              "additionalProperties": false,
+              "properties": {
+                "numerator": {"type": "integer", "minimum": 0},
+                "denominator": {"type": "integer", "minimum": 0},
+                "rate": {"anyOf": [{"type": "number", "minimum": 0, "maximum": 1}, {"type": "null"}]}
+              }
+            },
+            {"type": "null"}
+          ]
+        },
+        "judge_disagreements": {
+          "type": "object",
+          "required": ["observed_runs", "disagreement_count", "disagreement_rate", "witness_ids"],
+          "additionalProperties": false,
+          "properties": {
+            "observed_runs": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+            "disagreement_count": {"anyOf": [{"type": "integer", "minimum": 0}, {"type": "null"}]},
+            "disagreement_rate": {"anyOf": [{"type": "number", "minimum": 0, "maximum": 1}, {"type": "null"}]},
+            "witness_ids": {"type": "array", "items": {"type": "string", "minLength": 1}}
+          }
+        },
+        "trace_integrity_does_not_establish_label_reliability": {"const": true},
+        "advisory_claim_ceiling": {
+          "enum": [
+            "executable_oracle_verified",
+            "executable_oracle_declared",
+            "mixed_oracle_with_judge_disagreements",
+            "mixed_oracle_advisory",
+            "judge_dependent_with_disagreements",
+            "judge_dependent_advisory",
+            "oracle_unverified"
+          ]
+        }
+      }
+    },
+    "diagnostics": {"type": "object"},
+    "claim_limits": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "nullable_string": {"anyOf": [{"type": "string"}, {"type": "null"}]}
+  }
+}

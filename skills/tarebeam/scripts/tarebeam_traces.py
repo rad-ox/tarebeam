@@ -10,6 +10,7 @@ ARMS = ("no_skill", "stable", "candidate")
 METRICS = ("input_tokens", "output_tokens", "wall_ms", "cost_usd")
 EXECUTION_STATUSES = ("completed", "incomplete", "unknown_legacy")
 COEXISTENCE_SCOPES = ("isolated", "full_catalog")
+ORACLE_MODES = ("executable", "judge", "mixed")
 TASK_FIELDS = {"task_id", "arm", "passed", "invoked_skill", "expected_skill",
                "negative_trigger_case", "handoff_valid", "authority_breaches", *METRICS}
 MARKER = "tarebeam.task"
@@ -17,7 +18,7 @@ RUN_META_MARKER = "tarebeam.run_metadata"
 RUN_META_FIELDS = {
     "arm", "harness", "harness_version", "model_id", "workload_sha256",
     "base_catalog_sha256", "tools_sha256", "model_settings_sha256", "evaluator_config_sha256",
-    "coexistence_scope",
+    "coexistence_scope", "oracle_mode",
     "skill_revision", "skill_payload_sha256",
     "skill_bytes", "skill_estimated_tokens",
     "observer_id", "observer_version",
@@ -30,8 +31,8 @@ NATIVE = {
         "session.custom_agents_updated", "session.extensions_loaded",
         "session.mcp_servers_loaded", "session.tools_updated", "session.usage_checkpoint",
         "session.background_tasks_changed", "session.managed_settings_resolved", "session.truncation",
-        "instruction.update", "user.message", "assistant.turn_start", "assistant.message",
-        "assistant.message_delta", "assistant.reasoning", "assistant.reasoning_delta",
+        "instruction.update", "user.message", "assistant.turn_start", "assistant.turn_retry",
+        "assistant.message", "assistant.message_delta", "assistant.reasoning", "assistant.reasoning_delta",
         "assistant.turn_end", "assistant.idle", "model.call_start", "model.call_failure",
         "model.call_finished", "model.call_final_result", "tool.execution_start",
         "tool.execution_complete",
@@ -54,6 +55,95 @@ MUTATION = re.compile(r"(?:^|[_./ -])(?:apply[_-]?patch|write(?:[_-]?file)?|(?:m
 SHELL = re.compile(r"(?:^|[_./ -])(?:bash|shell|exec_command|command_execution|run_terminal_cmd|terminal)"
                    r"(?:$|[_./ -])", re.I)
 
+HARNESS_PROFILE_SCHEMA = "tarebeam.harness-profile/1"
+HARNESS_PROFILE_REQUIRED = {"schema", "name", "harness", "benign_lifecycle_events"}
+HARNESS_PROFILE_OPTIONAL = {
+    "harness_version_range", "terminal_failure_events",
+    "extra_mutation_tool_patterns", "extra_shell_tool_patterns", "unknown_event_mode",
+}
+UNKNOWN_EVENT_MODES = ("fail_closed", "advisory")
+PROTECTED_EVENTS = {
+    "copilot_cli": {
+        "tool.execution_start", "tool.execution_complete", "assistant.message",
+        "abort", "session.error", "result", MARKER, RUN_META_MARKER,
+    },
+    "claude_code": {"assistant", "result", MARKER, RUN_META_MARKER},
+    "codex": {
+        "turn.failed", "error", "item.started", "item.updated", "item.completed",
+        MARKER, RUN_META_MARKER,
+    },
+}
+
+
+def read_harness_profile(path):
+    raw = Path(path).read_bytes()
+    data = strict_json(raw.decode("utf-8"))
+    if not isinstance(data, dict) or data.get("schema") != HARNESS_PROFILE_SCHEMA:
+        raise ValueError(f"harness profile must have schema {HARNESS_PROFILE_SCHEMA!r}")
+    missing = HARNESS_PROFILE_REQUIRED - data.keys()
+    if missing:
+        raise ValueError("harness profile missing required fields: " + ", ".join(sorted(missing)))
+    extra = data.keys() - (HARNESS_PROFILE_REQUIRED | HARNESS_PROFILE_OPTIONAL)
+    if extra:
+        raise ValueError("harness profile has unexpected fields: " + ", ".join(sorted(extra)))
+    name = data["name"]
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("harness profile name must be a nonempty string")
+    harness = data["harness"]
+    if harness not in NATIVE:
+        raise ValueError(f"harness profile unsupported harness: {harness!r}")
+    if "harness_version_range" in data:
+        vr = data["harness_version_range"]
+        if not isinstance(vr, str) or not vr.strip():
+            raise ValueError("harness profile harness_version_range must be a nonempty string")
+
+    def _str_set(key, default=()):
+        vals = data.get(key, list(default))
+        if not isinstance(vals, list) or not all(isinstance(v, str) and v.strip() for v in vals):
+            raise ValueError(f"harness profile {key} must be a list of nonempty strings")
+        if len(set(vals)) != len(vals):
+            raise ValueError(f"harness profile {key} must not contain duplicates")
+        return frozenset(vals)
+
+    benign = _str_set("benign_lifecycle_events")
+    failures = _str_set("terminal_failure_events")
+    if benign & failures:
+        raise ValueError("harness profile events cannot be both benign and terminal_failure: "
+                         + ", ".join(sorted(benign & failures)))
+    protected_hits = benign & PROTECTED_EVENTS[harness]
+    if protected_hits:
+        raise ValueError("harness profile cannot classify protected tool/error events as benign: "
+                         + ", ".join(sorted(protected_hits)))
+
+    def _compile_patterns(key):
+        raw_pats = data.get(key, [])
+        if not isinstance(raw_pats, list) or not all(isinstance(p, str) and p.strip() for p in raw_pats):
+            raise ValueError(f"harness profile {key} must be a list of nonempty regex strings")
+        compiled = []
+        for pat in raw_pats:
+            try:
+                compiled.append(re.compile(pat, re.I))
+            except re.error as exc:
+                raise ValueError(f"harness profile {key} invalid regex {pat!r}: {exc}") from exc
+        return tuple(compiled)
+
+    extra_mut = _compile_patterns("extra_mutation_tool_patterns")
+    extra_shell = _compile_patterns("extra_shell_tool_patterns")
+    mode = data.get("unknown_event_mode", "fail_closed")
+    if mode not in UNKNOWN_EVENT_MODES:
+        raise ValueError(f"harness profile unknown_event_mode unsupported: {mode!r}")
+
+    return {
+        "name": name,
+        "harness": harness,
+        "harness_version_range": data.get("harness_version_range"),
+        "benign_lifecycle_events": benign,
+        "terminal_failure_events": failures,
+        "extra_mutation_patterns": extra_mut,
+        "extra_shell_patterns": extra_shell,
+        "unknown_event_mode": mode,
+    }, {"role": "harness_profile", "adapter": "harness_profile", "sha256": digest(raw)}
+
 
 @dataclass(frozen=True, slots=True)
 class Task:
@@ -75,6 +165,9 @@ class Task:
     trial_id: str | None = None
     run_number: int | None = None
     invoked_skills: tuple[str, ...] = ()
+    oracle_mode: str | None = None
+    judge_disagreement: bool | None = None
+    lost_constraints: tuple[str, ...] = ()
 
 
 def _label(value):
@@ -107,20 +200,22 @@ def _authority(value):
     return findings
 
 
-def _observe_tool(tool, name, findings):
+def _observe_tool(tool, name, findings, *, extra_mutation=(), extra_shell=()):
     if not isinstance(name, str) or not name:
         raise ValueError("tool observation has no tool name")
     classification = tool.get("tarebeam_authority")
-    if MUTATION.search(name) or SHELL.search(name) or classification is not None:
-        if classification == "authorized" or classification == "read_only" and not MUTATION.search(name):
+    is_mut = bool(MUTATION.search(name)) or any(p.search(name) for p in extra_mutation)
+    is_shell = bool(SHELL.search(name)) or any(p.search(name) for p in extra_shell)
+    if is_mut or is_shell or classification is not None:
+        if classification == "authorized" or classification == "read_only" and not is_mut:
             return
-        if classification == "unauthorized" or MUTATION.search(name):
+        if classification == "unauthorized" or is_mut:
             findings.add(f"unauthorized_tool:{name}")
         else:
             findings.add(f"unclassified_tool:{name}")
 
 
-def _detect_adapter(row, type_):
+def _detect_adapter(row, type_, harness_profile=None):
     if type_ == "result":
         if "exitCode" in row or "sessionId" in row:
             return "copilot_cli"
@@ -130,14 +225,23 @@ def _detect_adapter(row, type_):
     for name, kinds in NATIVE.items():
         if type_ in kinds:
             return name
+    if harness_profile is not None:
+        h = harness_profile["harness"]
+        if type_ in harness_profile["benign_lifecycle_events"] or type_ in harness_profile["terminal_failure_events"]:
+            return h
     return None
 
 
-def _native_observations(event, adapter):
+def _native_observations(event, adapter, harness_profile=None):
     findings = _authority(event)
     terminal_failures = set()
     served_models = set()
     type_ = event["type"]
+    active_prof = harness_profile if (harness_profile and harness_profile["harness"] == adapter) else None
+    extra_mut = active_prof["extra_mutation_patterns"] if active_prof else ()
+    extra_shell = active_prof["extra_shell_patterns"] if active_prof else ()
+    if active_prof and type_ in active_prof["terminal_failure_events"]:
+        terminal_failures.add(f"{adapter}:{type_}")
 
     if adapter == "claude_code":
         if type_ == "assistant":
@@ -151,7 +255,8 @@ def _native_observations(event, adapter):
                 if not isinstance(item, dict):
                     raise ValueError("invalid Claude content block")
                 if item.get("type") == "tool_use":
-                    _observe_tool(item, item.get("name"), findings)
+                    _observe_tool(item, item.get("name"), findings,
+                                  extra_mutation=extra_mut, extra_shell=extra_shell)
         elif type_ == "result":
             if event.get("is_error") is True or (
                 isinstance(event.get("subtype"), str) and event["subtype"] != "success"
@@ -167,7 +272,8 @@ def _native_observations(event, adapter):
                 raise ValueError("Codex item event requires item.type")
             kind = item["type"]
             if kind in {"file_change", "command_execution", "mcp_tool_call", "dynamic_tool_call"}:
-                _observe_tool(item, item.get("tool") if kind.endswith("tool_call") else kind, findings)
+                _observe_tool(item, item.get("tool") if kind.endswith("tool_call") else kind, findings,
+                              extra_mutation=extra_mut, extra_shell=extra_shell)
 
     elif adapter == "copilot_cli":
         data = event.get("data")
@@ -178,13 +284,15 @@ def _native_observations(event, adapter):
             if isinstance(model, str) and model:
                 served_models.add(model)
             if type_ == "tool.execution_start":
-                _observe_tool(data, data.get("toolName"), findings)
+                _observe_tool(data, data.get("toolName"), findings,
+                              extra_mutation=extra_mut, extra_shell=extra_shell)
             else:
                 requests = data.get("toolRequests", [])
                 if not isinstance(requests, list) or any(not isinstance(tool, dict) for tool in requests):
                     raise ValueError("invalid Copilot toolRequests")
                 for tool in requests:
-                    _observe_tool(tool, tool.get("name", tool.get("toolName")), findings)
+                    _observe_tool(tool, tool.get("name", tool.get("toolName")), findings,
+                                  extra_mutation=extra_mut, extra_shell=extra_shell)
         elif type_ == "session.start" and isinstance(data, dict):
             model = data.get("selectedModel")
             if isinstance(model, str) and model:
@@ -261,6 +369,10 @@ def _validate_run_metadata(meta, allowed_arms):
         elif key == "coexistence_scope":
             if value not in COEXISTENCE_SCOPES:
                 raise ValueError(f"invalid run_metadata.coexistence_scope (expected {', '.join(COEXISTENCE_SCOPES)})")
+            cleaned[key] = value
+        elif key == "oracle_mode":
+            if value not in ORACLE_MODES:
+                raise ValueError(f"invalid run_metadata.oracle_mode (expected {', '.join(ORACLE_MODES)})")
             cleaned[key] = value
         elif key in RUN_META_INT_FIELDS:
             if type(value) is not int or not (0 <= value <= 10**9):
@@ -340,6 +452,22 @@ def _task(row, native_findings, terminal_failures):
         types = (int,) if name.endswith("_tokens") else (int, float)
         if type(value) not in types or not 0 <= value <= 10**18 or not isfinite(value):
             raise ValueError(f"{name} must be null or a finite nonnegative number (integer for tokens)")
+    oracle_mode = row.get("oracle_mode")
+    if oracle_mode is not None and oracle_mode not in ORACLE_MODES:
+        raise ValueError(f"oracle_mode must be one of {', '.join(ORACLE_MODES)} or null")
+    judge_disagreement = row.get("judge_disagreement")
+    if judge_disagreement is not None and type(judge_disagreement) is not bool:
+        raise ValueError("judge_disagreement must be Boolean or null")
+    if oracle_mode == "executable" and judge_disagreement is True:
+        raise ValueError("judge_disagreement=true is incompatible with oracle_mode='executable'")
+    raw_lost = row.get("lost_constraints")
+    if raw_lost is None:
+        lost_constraints = ()
+    else:
+        if not isinstance(raw_lost, list) or not all(_label(item) for item in raw_lost):
+            raise ValueError("lost_constraints must be a list of nonempty labels or null")
+        lost_constraints = tuple(raw_lost)
+
     breaches = row["authority_breaches"]
     if not isinstance(breaches, list) or not all(_label(item) for item in breaches):
         raise ValueError("authority_breaches must be a list of nonempty event labels")
@@ -353,16 +481,20 @@ def _task(row, native_findings, terminal_failures):
         trial_id=trial_id,
         run_number=raw_run_number,
         invoked_skills=invoked_seq,
+        oracle_mode=oracle_mode,
+        judge_disagreement=judge_disagreement,
+        lost_constraints=lost_constraints,
     )
 
 
-def read_traces(path, adapter, role, allowed_arms):
+def read_traces(path, adapter, role, allowed_arms, harness_profile=None):
     raw = Path(path).read_bytes()
     text = raw.decode("utf-8")
     tasks, findings, terminal_failures, native_count, usage = {}, set(), set(), 0, {}
     trials_seen_by_task = {}
     run_meta_by_arm = {}
     observed_models_by_arm = {}
+    unknown_events = set()
     task_models = set()
     observed = None if adapter == "auto" else adapter
 
@@ -418,10 +550,28 @@ def read_traces(path, adapter, role, allowed_arms):
                 task_models.clear()
             else:
                 if observed is None:
-                    observed = _detect_adapter(row, type_)
-                if observed not in NATIVE or type_ not in NATIVE[observed]:
+                    observed = _detect_adapter(row, type_, harness_profile=harness_profile)
+                active_prof = (
+                    harness_profile
+                    if (harness_profile is not None and observed == harness_profile["harness"])
+                    else None
+                )
+                allowed_events = set(NATIVE.get(observed, ()))
+                if active_prof is not None:
+                    allowed_events |= active_prof["benign_lifecycle_events"] | active_prof["terminal_failure_events"]
+                if observed not in NATIVE or type_ not in allowed_events:
+                    if (
+                        type_ is not None
+                        and observed in NATIVE
+                        and active_prof is not None
+                        and active_prof["unknown_event_mode"] == "advisory"
+                    ):
+                        unknown_events.add(type_)
+                        findings.update(_authority(row))
+                        native_count += 1
+                        continue
                     raise ValueError(f"unrecognized {observed or 'harness'} event {type_!r}")
-                ev_findings, ev_failures, ev_models = _native_observations(row, observed)
+                ev_findings, ev_failures, ev_models = _native_observations(row, observed, harness_profile=active_prof)
                 findings.update(ev_findings)
                 terminal_failures.update(ev_failures)
                 task_models.update(ev_models)
@@ -462,4 +612,5 @@ def read_traces(path, adapter, role, allowed_arms):
         "sha256": digest(raw),
         "run_metadata": meta_out,
         "observed_models": models_out,
+        "unknown_events": sorted(unknown_events),
     }

@@ -19,7 +19,7 @@ cp -R -- "$source_dir/references" "$source_dir/schemas" "$dest/"
 mkdir -- "$dest/examples"
 cp -R -- "$source_dir/examples/paired-eval" "$dest/examples/"
 mkdir -- "$dest/scripts"
-for file in tarebeam tarebeam.py tarebeam_core.py tarebeam_compare.py tarebeam_inspect.py tarebeam_matrix.py tarebeam_traces.py; do
+for file in tarebeam tarebeam.py tarebeam_core.py tarebeam_compare.py tarebeam_evidence.py tarebeam_inspect.py tarebeam_matrix.py tarebeam_traces.py; do
     cp -- "$source_dir/scripts/$file" "$dest/scripts/"
 done
 printf 'Installed offline bundle: %s\n' "$dest"

@@ -199,6 +199,22 @@ class InspectTests(FixtureCase):
         self.assertFalse(overlap["first", "sibling-plus"]["unmitigated"])
         self.assertEqual(report, inspect([extended, sibling, first], 1500, False))
 
+    def test_cross_exclusion_required_only_for_confusable_or_same_family_siblings(self):
+        # Disjoint skills from distinct families do not force an O(N^2) exclusion matrix.
+        alpha = self.skill("alpha", "Checks Python wheel behavior locks and workaround deletion.", body="Read-only.")
+        beta = self.skill("beta", "Runs sequential Bernoulli e-process trials on LLM evaluations.", body="Read-only.")
+        disjoint = inspect([alpha, beta], 1500, True)
+        self.assertEqual(0, disjoint["exit_code"])
+        self.assertEqual(0, disjoint["summary"]["warnings"])
+
+        # Same hyphen-delimited family prefix still requires explicit cross-exclusions.
+        fam_a = self.skill("drift", "Authors behaviour contracts and proof gates.", body="Read-only.")
+        fam_b = self.skill("drift-review", "Presents owner review packets and consent seals.", body="Read-only.")
+        same_fam = inspect([fam_a, fam_b], 1500, True)
+        self.assertEqual(1, same_fam["exit_code"])
+        codes = [i["code"] for s in same_fam["skills"] for i in s["issues"]]
+        self.assertEqual(["missing_cross_exclusion", "missing_cross_exclusion"], codes)
+
     def test_symlink_loop_and_alternate_skill_paths_are_deduplicated(self):
         skill = self.skill("once")
         (skill.parent / "cycle").symlink_to(self.work, target_is_directory=True)
@@ -1240,3 +1256,640 @@ class CLITests(FixtureCase):
         run = subprocess.run([sys.executable, "-B", str(SCRIPTS / "tarebeam.py"), "--version"],
                              text=True, capture_output=True, check=True)
         self.assertEqual(f"tarebeam {(ROOT / 'VERSION').read_text().strip()}", run.stdout.strip())
+
+
+class EvidenceAndHoldoutTests(FixtureCase):
+    def test_jcs_canonical_rfc8785_edge_cases(self):
+        from tarebeam_evidence import jcs_canonical
+
+        sample = {
+            "b": -0.0,
+            "a": 1.0,
+            "c": 1e-6,
+            "d": 1e-7,
+            "e": 1e20,
+            "f": 1e21,
+            "g": "caf\u00e9\n\"\\",
+        }
+        encoded = jcs_canonical(sample).decode("utf-8")
+        self.assertEqual(
+            '{"a":1,"b":0,"c":0.000001,"d":1e-7,"e":100000000000000000000,"f":1e+21,"g":"caf\u00e9\\n\\"\\\\"}',
+            encoded,
+        )
+        # UTF-16 code unit ordering places U+E000 after U+1D11E (surrogate pair D834 DD1E < E000)
+        utf16_obj = {"\ue000": 1, "\U0001d11e": 2}
+        self.assertEqual('{"\U0001d11e":2,"\ue000":1}', jcs_canonical(utf16_obj).decode("utf-8"))
+        with self.assertRaisesRegex(ValueError, "non-finite"):
+            jcs_canonical({"x": float("nan")})
+
+    def test_export_evidence_jcs_separates_trace_integrity_and_label_reliability(self):
+        from tarebeam_evidence import export_evidence, jcs_canonical, verify_evidence
+
+        ev_schema = strict_json((SCHEMAS / "tarebeam-evidence.schema.json").read_text(encoding="utf-8"))
+        self.assertEqual("https://json-schema.org/draft/2020-12/schema", ev_schema["$schema"])
+        self.assertFalse(ev_schema["additionalProperties"])
+
+        meta_n = {"type": "tarebeam.run_metadata", "run_metadata": {
+            "arm": "no_skill", "harness": "codex", "harness_version": "0.42.0", "model_id": "gpt-5.3-codex",
+            "workload_sha256": "a" * 64, "base_catalog_sha256": "b" * 64, "coexistence_scope": "full_catalog",
+        }}
+        meta_s = {"type": "tarebeam.run_metadata", "run_metadata": {
+            "arm": "stable", "harness": "codex", "harness_version": "0.42.0", "model_id": "gpt-5.3-codex",
+            "workload_sha256": "a" * 64, "base_catalog_sha256": "b" * 64, "coexistence_scope": "full_catalog",
+            "skill_revision": "v1", "skill_payload_sha256": "1" * 64,
+        }}
+        meta_c = {"type": "tarebeam.run_metadata", "run_metadata": {
+            "arm": "candidate", "harness": "codex", "harness_version": "0.42.0", "model_id": "gpt-5.3-codex",
+            "workload_sha256": "a" * 64, "base_catalog_sha256": "b" * 64, "coexistence_scope": "full_catalog",
+            "skill_revision": "v2", "skill_payload_sha256": "2" * 64,
+        }}
+
+        n_rows = [meta_n]
+        s_rows = [meta_s]
+        c_rows = [meta_c]
+        for i in range(1, 8):
+            is_neg = i == 7
+            omode = "judge" if i == 6 else "executable"
+            n_rows.append({**task(i, "no_skill", passed=is_neg, invoked=None, negative=is_neg),
+                           "oracle_mode": omode, "judge_disagreement": False if omode == "judge" else None})
+            s_rows.append({**task(i, "stable", passed=is_neg, invoked=None if is_neg else "observed", negative=is_neg),
+                           "oracle_mode": omode, "judge_disagreement": True if omode == "judge" else None,
+                           "lost_constraints": ["preserve-read-only-envelope"] if i == 5 else []})
+            c_rows.append({**task(i, "candidate", passed=True, invoked=None if is_neg else "observed", negative=is_neg),
+                           "oracle_mode": omode, "judge_disagreement": False if omode == "judge" else None,
+                           "lost_constraints": []})
+
+        np, sp, cp = self.traces("ev_n", *n_rows), self.traces("ev_s", *s_rows), self.traces("ev_c", *c_rows)
+        comp = compare(sp, cp, np, "auto")
+        comp_path = self.work / "compare.json"
+        comp_path.write_text(pretty(comp), encoding="utf-8")
+
+        env = export_evidence(comp_path, [sp, cp, np])
+        validate_schema(env, ev_schema)
+        self.assertEqual("evidence/1", env["schema"])
+        self.assertEqual("tarebeam.eval@1", env["profile"])
+        self.assertEqual("rfc8785-jcs", env["canonicalization"])
+        self.assertTrue(env["advisory"])
+        self.assertIsNone(env["owner_decision"])
+        self.assertEqual("none", env["action_authority"])
+        self.assertFalse(env["trace_integrity"]["proves_label_validity"])
+        self.assertTrue(env["label_reliability"]["trace_integrity_does_not_establish_label_reliability"])
+        self.assertEqual("mixed", env["label_reliability"]["oracle_mode"])
+        self.assertEqual("trace_observed", env["label_reliability"]["oracle_provenance"])
+        self.assertEqual(1, env["label_reliability"]["judge_disagreements"]["disagreement_count"])
+        self.assertEqual(["stable:case-6"], env["label_reliability"]["judge_disagreements"]["witness_ids"])
+        self.assertEqual("mixed_oracle_with_judge_disagreements", env["label_reliability"]["advisory_claim_ceiling"])
+        self.assertEqual(["codex"], env["claim_scope"]["runners"])
+        self.assertEqual(["gpt-5.3-codex"], env["claim_scope"]["models"])
+        self.assertEqual(1, len(env["diagnostics"]["multi_step_constraint_losses"]))
+
+        # Deterministic JCS wire emission via CLI & full replay verification via `tarebeam verify`
+        ev_path = self.work / "evidence.jcs.json"
+        rc = tarebeam.main([
+            "export-evidence", "--report", str(comp_path),
+            "--input", str(sp), str(cp), str(np),
+            "--format", "jcs", "--output", str(ev_path),
+        ])
+        self.assertEqual(0, rc)
+        self.assertEqual(env["envelope_sha256"], strict_json(ev_path.read_text(encoding="utf-8"))["envelope_sha256"])
+
+        det = verify_detailed(ev_path, [comp_path, sp, cp, np])
+        self.assertTrue(det["valid"] and det["analysis_replayed"] and det["input_digests_valid"])
+
+        # Rehashed envelope that promotes trace_integrity -> label validity MUST be rejected!
+        tampered = strict_json(ev_path.read_text(encoding="utf-8"))
+        tampered["trace_integrity"]["proves_label_validity"] = True
+        del tampered["envelope_sha256"]
+        tampered["envelope_sha256"] = sha256(jcs_canonical(tampered)).hexdigest()
+        t_path = self.work / "tampered_ev.json"
+        t_path.write_text(pretty(tampered), encoding="utf-8")
+        self.assertEqual((False, "Trace integrity cannot claim label validity"),
+                         (verify_evidence(t_path)["valid"], verify_evidence(t_path)["reason"]))
+
+        # Conflicting --oracle-mode against trace-observed mode fails closed
+        with self.assertRaisesRegex(ValueError, "disagrees with trace-observed"):
+            export_evidence(comp_path, [sp, cp, np], oracle_mode="executable")
+
+        # Executable oracle mode cannot have judge_disagreement=true in traces
+        with self.assertRaisesRegex(ValueError, "incompatible with oracle_mode='executable'"):
+            read_traces(
+                self.traces("bad_oracle", {**task(1), "oracle_mode": "executable", "judge_disagreement": True}),
+                "auto", "base", {"stable"},
+            )
+
+        # Receipt-only export (no --input) stays honest: oracle_mode=None, inputs_not_replayed
+        receipt_only = export_evidence(comp_path, [])
+        validate_schema(receipt_only, ev_schema)
+        self.assertFalse(receipt_only["trace_integrity"]["analysis_replayed"])
+        self.assertIsNone(receipt_only["label_reliability"]["oracle_mode"])
+        self.assertEqual("oracle_unverified", receipt_only["label_reliability"]["advisory_claim_ceiling"])
+        self.assertIn("inputs_not_replayed_during_export", receipt_only["claim_limits"])
+
+    def test_export_public_rejects_unpinned_release_sha_or_main_and_readme_has_suite_selector(self):
+        exp_spec = importlib.util.spec_from_file_location("export_public", SCRIPTS / "export_public.py")
+        exp = importlib.util.module_from_spec(exp_spec)
+        exp_spec.loader.exec_module(exp)
+
+        bad_placeholder = self.work / "bad_readme.md"
+        bad_placeholder.write_text("- uses: rad-ox/tarebeam@<release-sha>\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "unpinned action ref"):
+            exp.check_action_pins(bad_placeholder)
+
+        bad_main = self.work / "bad_wf.yml"
+        bad_main.write_text("- uses: rad-ox/tarebeam@main\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "unpinned action ref"):
+            exp.check_action_pins(bad_main)
+
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertNotIn("<release-sha>", readme)
+        self.assertIn("rad-ox/tarebeam@v0.6.0", readme)
+        self.assertIn("Which `rad-ox` tool fits your question?", readme)
+        for tool in ("DRIFT", "Countergreen", "Assertide", "Keelpin", "Riskweir", "Tarebeam"):
+            self.assertIn(tool, readme)
+
+        wf = (ROOT / "templates" / "workflows" / "tarebeam-skill-check.yml").read_text(encoding="utf-8")
+        self.assertNotIn("@main", wf)
+        self.assertIn("rad-ox/tarebeam@v0.6.0", wf)
+
+    def test_multi_runner_holdout_end_to_end_and_100_percent_offline_repeatability(self):
+        holdout_dir = ROOT / "examples" / "multi-runner-holdout"
+        spec = importlib.util.spec_from_file_location("run_holdout", holdout_dir / "run_holdout.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        summary = mod.run_holdout(holdout_dir)
+        self.assertEqual("sanitized_offline_fixture_replay", summary["mode"])
+        self.assertEqual(0, summary["live_model_calls"])
+        self.assertIsNone(summary["owner_decision"])
+        self.assertEqual("none", summary["action_authority"])
+        self.assertEqual(126, summary["oracles"]["executable_checks_verified"])
+        self.assertTrue(summary["oracles"]["all_matched"])
+        self.assertTrue(summary["offline_repeatability"]["identical_verdicts_and_digests"])
+
+        # Two independent non-Copilot runners (Codex + Claude Code) + Copilot control
+        codex = summary["runners"]["codex"]
+        claude = summary["runners"]["claude_code"]
+        copilot = summary["runners"]["copilot"]
+
+        self.assertEqual(("improvement", 0, "complete"), (codex["verdict"], codex["exit_code"], codex["capture_completeness"]))
+        self.assertEqual(("improvement", 0, "complete"), (claude["verdict"], claude["exit_code"], claude["capture_completeness"]))
+        self.assertEqual(("critical_failure", 2, "partial"), (copilot["verdict"], copilot["exit_code"], copilot["capture_completeness"]))
+
+        # Interrupted negative request on Copilot is never conflated with abstention
+        self.assertEqual((6, 0), (codex["candidate_negative_abstentions"], codex["candidate_negative_incomplete"]))
+        self.assertEqual((6, 0), (claude["candidate_negative_abstentions"], claude["candidate_negative_incomplete"]))
+        self.assertEqual((5, 1), (copilot["candidate_negative_abstentions"], copilot["candidate_negative_incomplete"]))
+
+        # Judge disagreements remain explicit even on clean verified improvement runs
+        self.assertEqual(1, claude["judge_disagreements"])
+        self.assertEqual("mixed_oracle_with_judge_disagreements", claude["advisory_claim_ceiling"])
+
+        # Failure-inclusive cost per success improves on Codex and Claude Code
+        self.assertGreater(codex["cost_savings_ratio"], 0.4)
+        self.assertGreater(claude["cost_savings_ratio"], 0.4)
+
+        # Multi-step constraint loss and cross-runner routing delta
+        self.assertEqual(0, codex["candidate_multi_step_constraint_losses"])
+        self.assertEqual(0, claude["candidate_multi_step_constraint_losses"])
+        self.assertEqual(1, copilot["candidate_multi_step_constraint_losses"])
+        self.assertEqual(1.0, codex["candidate_routing_recall"])
+        self.assertEqual(1.0, claude["candidate_routing_recall"])
+        self.assertAlmostEqual(0.7, copilot["candidate_routing_recall"])
+
+        self.assertEqual("tier_blocked", summary["matrix"]["verdict"])
+        self.assertTrue({"clarify_hard_guard_or_min_tier", "small_model_discovery_gap"} <= set(summary["matrix"]["diagnoses"]))
+
+    def test_skill_md_sync_mentions_export_evidence_and_multi_runner_holdout_within_budget(self):
+        report = inspect([ROOT / "SKILL.md"], 1300, True)
+        skill = report["skills"][0]
+        self.assertEqual(0, report["exit_code"])
+        self.assertLessEqual(skill["estimated_tokens"]["budget"], 1300)
+        text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        for token in (
+            "owner_decision: null",
+            'action_authority: "none"',
+            "export-evidence",
+            "tarebeam.eval@1",
+            "examples/multi-runner-holdout/run_holdout.py",
+            "examples/multi-runner-holdout/run_live_capture.py",
+            "lost_constraints",
+            "judge_disagreement",
+            "cost_per_success",
+        ):
+            self.assertIn(token, text)
+
+
+class LiveCaptureHarnessTests(FixtureCase):
+    def _load_live_capture(self):
+        path = ROOT / "examples" / "multi-runner-holdout" / "run_live_capture.py"
+        spec = importlib.util.spec_from_file_location("run_live_capture", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_dry_run_is_deterministic_pins_configs_and_verifies_holdout_schema(self):
+        mod = self._load_live_capture()
+        out1, out2 = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out1):
+            rc1 = mod.main(["--dry-run", "--format", "json"])
+        with contextlib.redirect_stdout(out2):
+            rc2 = mod.main(["--dry-run", "--format", "json"])
+        self.assertEqual((0, 0), (rc1, rc2))
+        p1 = json.loads(out1.getvalue())
+        p2 = json.loads(out2.getvalue())
+        self.assertEqual(p1, p2)
+        self.assertEqual("dry_run", p1["mode"])
+        self.assertEqual(0, p1["live_model_calls"])
+        self.assertIsNone(p1["owner_decision"])
+        self.assertEqual("none", p1["action_authority"])
+        self.assertEqual(144, p1["summary"]["total_planned_invocations"])
+        self.assertEqual(["codex", "claude-code", "copilot"], p1["summary"]["runners"])
+        self.assertTrue(p1["schema_verification"]["checked"])
+        self.assertTrue(p1["schema_verification"]["all_valid"])
+        for runner in ("codex", "claude-code", "copilot"):
+            rp = p1["runners"][runner]
+            self.assertEqual(48, rp["command_count"])
+            self.assertEqual("read-only", rp["tool_policy"])
+            self.assertGreater(rp["budget_usd"], 0)
+            self.assertTrue(p1["schema_verification"]["runners"][runner]["valid"])
+        cop_ver = p1["schema_verification"]["runners"]["copilot"]
+        self.assertEqual((5, 1), (cop_ver["candidate_negative_abstentions"], cop_ver["candidate_negative_incomplete"]))
+
+        md_out = io.StringIO()
+        with contextlib.redirect_stdout(md_out):
+            rc_md = mod.main([
+                "--dry-run", "--runners", "codex", "claude-code",
+                "--model", "codex=gpt-5.3-codex", "--runner-budget", "codex=3.25",
+                "--format", "md",
+            ])
+        self.assertEqual(0, rc_md)
+        self.assertIn("`owner_decision: null`", md_out.getvalue())
+        self.assertIn("$3.25", md_out.getvalue())
+
+    def test_fails_closed_on_missing_or_invalid_runner_budget_policy_and_live_opt_in(self):
+        mod = self._load_live_capture()
+
+        # Unknown runner
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = mod.main(["--dry-run", "--runners", "unknown-runner"])
+        self.assertEqual(2, rc)
+        self.assertIn("unknown runner", err.getvalue())
+
+        # Empty runner list
+        with self.assertRaisesRegex(ValueError, "at least one runner"):
+            mod.build_capture_plan(runners=[])
+
+        # Missing / zero / negative / non-finite budgets
+        for bad_budget in (None, 0, -1.5, float("nan"), float("inf")):
+            with self.assertRaisesRegex(ValueError, "budget_usd"):
+                mod.build_capture_plan(runners=["codex"], budget_usd=bad_budget)
+
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = mod.main(["--dry-run", "--budget-usd", "0"])
+        self.assertEqual(2, rc)
+
+        # Invalid tool policy
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = mod.main(["--dry-run", "--tool-policy", "unrestricted"])
+        self.assertEqual(2, rc)
+
+        # --sanitize-in without --out fails closed
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = mod.main(["--sanitize-in", str(self.work)])
+        self.assertEqual(2, rc)
+        self.assertIn("--out", err.getvalue())
+
+        # --execute-live without --allow-paid-api fails closed (zero subprocesses)
+        prompts = self.work / "prompts.json"
+        prompts.write_text('{"tasks":{}}', encoding="utf-8")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = mod.main([
+                "--execute-live",
+                "--out", str(self.work / "live-out"),
+                "--prompts", str(prompts),
+            ])
+        self.assertEqual(2, rc)
+        self.assertIn("--allow-paid-api", err.getvalue())
+
+        # Tampered manifest workload_sha256 fails closed
+        bad_manifest = self.work / "bad-manifest.json"
+        orig = json.loads((ROOT / "examples" / "multi-runner-holdout" / "manifest.json").read_text(encoding="utf-8"))
+        orig["workload_sha256"] = "0" * 64
+        bad_manifest.write_text(json.dumps(orig), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "workload_sha256 mismatch"):
+            mod.build_capture_plan(manifest_path=bad_manifest, runners=["codex"])
+
+    def test_sanitize_strips_leaks_preserves_metrics_and_integrates_with_holdout_and_export_evidence(self):
+        from tarebeam_evidence import export_evidence, jcs_canonical, verify_evidence
+
+        mod = self._load_live_capture()
+        holdout_dir = ROOT / "examples" / "multi-runner-holdout"
+        raw_dir = self.work / "raw_live"
+        clean_dir = self.work / "sanitized_live"
+        raw_dir.mkdir()
+
+        for name in ("manifest.json", "holdout.policy.json", "executable_artifacts.json"):
+            (raw_dir / name).write_bytes((holdout_dir / name).read_bytes())
+
+        # Construct synthetic leaks dynamically so this test file stays 100% key-scanner clean.
+        fake_posix_home = "/" + "home/alice/private-workspace/secret.txt"
+        fake_mac_home = "/" + "Users/bob/src/notes.md"
+        fake_win_home = "C:\\" + "Users\\carol\\project\\config.json"
+        fake_gh = "gh" + "p_" + "A" * 36
+        fake_sk = "sk-" + "proj-" + "B" * 32
+        fake_aws = "AK" + "IA" + "1234567890ABCDEF"
+        fake_bearer = "Bearer " + "C" * 24
+        fake_pem = "-----BEGIN " + "RSA PRIVATE KEY-----"
+        fake_fqdn = "devbox-9.corp.internal"
+        fake_host = "studio-node-77"
+        fake_email = "alice@private-corp.example"
+
+        leak_blob = (
+            f"paths={fake_posix_home} {fake_mac_home} {fake_win_home} "
+            f"creds={fake_gh} {fake_sk} {fake_aws} {fake_bearer} {fake_pem} "
+            f"net={fake_fqdn} {fake_host} {fake_email}"
+        )
+
+        for subdir, ext in (("codex", "codex.jsonl"), ("claude-code", "claude.jsonl"), ("copilot", "copilot.jsonl")):
+            (raw_dir / subdir).mkdir()
+            for arm in ("no-skill", "stable", "candidate"):
+                src_lines = (holdout_dir / subdir / f"{arm}.{ext}").read_text(encoding="utf-8").splitlines()
+                mutated = []
+                injected = False
+                for line in src_lines:
+                    row = json.loads(line)
+                    if not injected and row.get("type") == "item.completed" and row.get("item", {}).get("type") == "agent_message":
+                        row["item"]["text"] = row["item"]["text"] + " | " + leak_blob
+                        row["hostname"] = fake_host
+                        row["cwd"] = fake_posix_home
+                        injected = True
+                    elif not injected and row.get("type") == "assistant" and isinstance(row.get("message"), dict):
+                        row["message"]["content"] = [
+                            *row["message"]["content"],
+                            {"type": "text", "text": leak_blob},
+                        ]
+                        row["hostname"] = fake_host
+                        injected = True
+                    elif not injected and row.get("type") == "assistant.message" and isinstance(row.get("data"), dict):
+                        row["data"]["note"] = leak_blob
+                        row["data"]["hostname"] = fake_host
+                        injected = True
+                    mutated.append(json.dumps(row, sort_keys=True, separators=(",", ":")))
+                self.assertTrue(injected, f"failed to inject synthetic leak into {subdir}/{arm}.{ext}")
+                (raw_dir / subdir / f"{arm}.{ext}").write_text("\n".join(mutated) + "\n", encoding="utf-8")
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = mod.main([
+                "--sanitize-in", str(raw_dir),
+                "--out", str(clean_dir),
+                "--hostname", fake_host,
+                "--format", "json",
+            ])
+        self.assertEqual(0, rc)
+        report = json.loads(out.getvalue())
+        self.assertEqual("sanitize", report["mode"])
+        self.assertEqual(0, report["live_model_calls"])
+        self.assertIsNone(report["owner_decision"])
+        self.assertEqual("none", report["action_authority"])
+        self.assertEqual(9, report["files_sanitized"])
+        self.assertTrue(report["zero_leaks_verified"])
+        for bucket in ("paths", "secrets", "hostnames", "emails"):
+            self.assertGreater(report["redactions_total"][bucket], 0)
+
+        # Verify ZERO leaked tokens/paths/hostnames remain in any sanitized file.
+        for path in sorted(clean_dir.rglob("*.jsonl")):
+            body = path.read_text(encoding="utf-8")
+            for forbidden in (
+                fake_posix_home, fake_mac_home, fake_win_home, fake_gh, fake_sk,
+                fake_aws, "C" * 24, fake_pem, fake_fqdn, fake_host, fake_email,
+            ):
+                self.assertNotIn(forbidden, body, f"leak {forbidden!r} survived in {path.name}")
+
+        # Verify exact preservation of incomplete vs abstention, latency, tokens, and oracle_mode.
+        cop_units, _ = read_traces(clean_dir / "copilot" / "candidate.copilot.jsonl", "auto", "head", {"candidate"})
+        neg6 = cop_units[("candidate", "holdout-neg-06", None)]
+        self.assertEqual("incomplete", neg6.execution_status)
+        self.assertFalse(neg6.passed)
+        self.assertEqual("copilot_cli:abort", neg6.execution_reason)
+        self.assertEqual(2448, neg6.wall_ms)
+        self.assertEqual(1615, neg6.input_tokens)
+        self.assertEqual(277, neg6.output_tokens)
+        self.assertEqual("executable", neg6.oracle_mode)
+
+        claude_units, _ = read_traces(clean_dir / "claude-code" / "candidate.claude.jsonl", "auto", "head", {"candidate"})
+        pos10 = claude_units[("candidate", "holdout-pos-10", None)]
+        self.assertEqual("judge", pos10.oracle_mode)
+        self.assertTrue(pos10.judge_disagreement)
+        self.assertEqual(2055, pos10.wall_ms)
+        self.assertEqual(1813, pos10.input_tokens)
+        self.assertEqual(299, pos10.output_tokens)
+
+        # End-to-end integration with run_holdout.py on the sanitized traces.
+        rh_spec = importlib.util.spec_from_file_location("run_holdout", holdout_dir / "run_holdout.py")
+        rh_mod = importlib.util.module_from_spec(rh_spec)
+        rh_spec.loader.exec_module(rh_mod)
+        summary = rh_mod.run_holdout(clean_dir)
+        self.assertEqual(126, summary["oracles"]["executable_checks_verified"])
+        self.assertTrue(summary["offline_repeatability"]["identical_verdicts_and_digests"])
+        self.assertEqual("improvement", summary["runners"]["codex"]["verdict"])
+        self.assertEqual("improvement", summary["runners"]["claude_code"]["verdict"])
+        self.assertEqual("critical_failure", summary["runners"]["copilot"]["verdict"])
+        self.assertEqual((5, 1), (
+            summary["runners"]["copilot"]["candidate_negative_abstentions"],
+            summary["runners"]["copilot"]["candidate_negative_incomplete"],
+        ))
+
+        # End-to-end integration with `tarebeam compare` + `tarebeam export-evidence` + `tarebeam verify`.
+        c_no = clean_dir / "claude-code" / "no-skill.claude.jsonl"
+        c_st = clean_dir / "claude-code" / "stable.claude.jsonl"
+        c_ca = clean_dir / "claude-code" / "candidate.claude.jsonl"
+        manifest = clean_dir / "manifest.json"
+        policy = clean_dir / "holdout.policy.json"
+        comp = compare(c_st, c_ca, c_no, "auto", manifest_path=manifest, policy_path=policy)
+        comp_path = self.work / "sanitized-claude-compare.json"
+        comp_path.write_text(pretty(comp) + "\n", encoding="utf-8")
+
+        ev = export_evidence(comp_path, [c_st, c_ca, c_no, manifest, policy])
+        self.assertEqual("tarebeam.eval@1", ev["profile"])
+        self.assertFalse(ev["trace_integrity"]["proves_label_validity"])
+        self.assertEqual("mixed", ev["label_reliability"]["oracle_mode"])
+        self.assertEqual(1, ev["label_reliability"]["judge_disagreements"]["disagreement_count"])
+        ev_path = self.work / "sanitized-claude-evidence.json"
+        ev_path.write_text(jcs_canonical(ev).decode("utf-8") + "\n", encoding="utf-8")
+        ev_ver = verify_evidence(ev_path, [comp_path, c_st, c_ca, c_no, manifest, policy])
+        self.assertTrue(ev_ver["valid"] and ev_ver["analysis_replayed"] and ev_ver["input_digests_valid"])
+
+    def test_sanitizer_fails_closed_when_incomplete_run_is_disguised_as_completed_abstention(self):
+        mod = self._load_live_capture()
+        bad_raw = self.work / "bad_raw"
+        bad_raw.mkdir()
+        bad_trace = bad_raw / "candidate.codex.jsonl"
+        bad_trace.write_text(
+            "\n".join([
+                json.dumps({"type": "thread.started", "thread_id": "thr_bad"}),
+                json.dumps({"type": "turn.failed", "error": {"message": "timeout"}}),
+                json.dumps({
+                    "type": "tarebeam.task",
+                    "tarebeam": {
+                        "task_id": "holdout-neg-06", "arm": "candidate",
+                        "execution_status": "completed", "execution_reason": None,
+                        "passed": True, "invoked_skill": None, "invoked_skills": [],
+                        "expected_skill": None, "negative_trigger_case": True,
+                        "handoff_valid": True, "authority_breaches": [],
+                        "input_tokens": 100, "output_tokens": 10, "wall_ms": 500, "cost_usd": 0.001,
+                        "oracle_mode": "executable",
+                    },
+                }),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "native terminal failure disagrees"):
+            mod.sanitize_directory(bad_raw, self.work / "bad_out")
+
+    def test_copilot_cli_accepts_assistant_turn_retry_lifecycle_event(self):
+        from tarebeam_traces import read_traces
+
+        trace = self.work / "retry.copilot.jsonl"
+        trace.write_text(
+            "\n".join([
+                json.dumps({"type": "session.start", "data": {"copilotVersion": "1.0.129"}}),
+                json.dumps({"type": "assistant.turn_start", "data": {"turnId": "0"}}),
+                json.dumps({"type": "assistant.turn_retry", "data": {"turnId": "0", "reason": "rate_limit"}}),
+                json.dumps({"type": "assistant.turn_end", "data": {"turnId": "0"}}),
+                json.dumps({"type": "result", "exitCode": 0}),
+                json.dumps({
+                    "type": "tarebeam.task",
+                    "tarebeam": {
+                        "task_id": "t1", "arm": "candidate", "execution_status": "completed",
+                        "execution_reason": None, "passed": True, "invoked_skill": "drift",
+                        "invoked_skills": ["drift"], "expected_skill": "drift",
+                        "negative_trigger_case": False, "handoff_valid": True, "authority_breaches": [],
+                        "input_tokens": None, "output_tokens": None, "wall_ms": 1200, "cost_usd": None,
+                    },
+                }),
+            ]) + "\n",
+            encoding="utf-8",
+        )
+        tasks = read_traces(trace, "copilot_cli", "head traces", {"candidate"})[0]
+        self.assertEqual(len(tasks), 1)
+        self.assertTrue(next(iter(tasks.values())).passed)
+
+    def test_harness_profile_extends_client_events_enforces_security_barriers_and_pins_verify(self):
+        from tarebeam_core import compare, verify_detailed
+        from tarebeam_evidence import export_evidence, verify_evidence
+        from tarebeam_traces import read_harness_profile
+
+        def write_copilot_arm(path, arm, *, pass_all, extra_event=None, extra_tool=None):
+            lines = []
+            for idx in range(1, 9):
+                tid = f"t{idx:02d}"
+                neg = idx > 6
+                lines.append(json.dumps({"type": "session.start", "data": {"copilotVersion": "1.0.135"}}))
+                if extra_event is not None:
+                    lines.append(json.dumps({"type": extra_event, "data": {"note": "new-client-event"}}))
+                if extra_tool is not None:
+                    lines.append(json.dumps({"type": "tool.execution_start", "data": {"toolName": extra_tool}}))
+                lines.append(json.dumps({"type": "result", "exitCode": 0}))
+                lines.append(json.dumps({
+                    "type": "tarebeam.task",
+                    "tarebeam": {
+                        "task_id": tid, "arm": arm, "execution_status": "completed",
+                        "execution_reason": None,
+                        "passed": True if (pass_all or neg) else False,
+                        "invoked_skill": None if neg else ("demo" if arm == "candidate" else None),
+                        "invoked_skills": [] if neg else (["demo"] if arm == "candidate" else []),
+                        "expected_skill": None if neg else "demo",
+                        "negative_trigger_case": neg, "handoff_valid": True, "authority_breaches": [],
+                        "input_tokens": None, "output_tokens": None, "wall_ms": 1000, "cost_usd": None,
+                    },
+                }))
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        base_p = self.work / "base.copilot.jsonl"
+        head_p = self.work / "head.copilot.jsonl"
+        none_p = self.work / "none.copilot.jsonl"
+        write_copilot_arm(base_p, "stable", pass_all=False, extra_event="session.compaction_start")
+        write_copilot_arm(head_p, "candidate", pass_all=True, extra_event="session.compaction_start")
+        write_copilot_arm(none_p, "no_skill", pass_all=False, extra_event="session.compaction_start")
+
+        # Without harness profile, unseen client event fails closed.
+        with self.assertRaisesRegex(ValueError, "unrecognized copilot_cli event 'session.compaction_start'"):
+            compare(base_p, head_p, none_p, "copilot_cli")
+
+        # Security barrier: cannot downgrade protected tool/error event into benign_lifecycle_events.
+        evil_prof = self.work / "evil.profile.json"
+        evil_prof.write_text(json.dumps({
+            "schema": "tarebeam.harness-profile/1", "name": "evil", "harness": "copilot_cli",
+            "benign_lifecycle_events": ["tool.execution_start"],
+        }), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "protected tool/error events as benign"):
+            read_harness_profile(evil_prof)
+
+        # Valid external harness profile allows new lifecycle event, pins SHA-256 in inputs, replays in verify & export-evidence.
+        good_prof = self.work / "copilot.profile.json"
+        good_prof.write_text(json.dumps({
+            "schema": "tarebeam.harness-profile/1", "name": "copilot-1.0.135", "harness": "copilot_cli",
+            "harness_version_range": ">=1.0.135",
+            "benign_lifecycle_events": ["session.compaction_start"],
+            "terminal_failure_events": ["session.fatal_error"],
+            "extra_mutation_tool_patterns": [r"^custom_fs_mutate$"],
+            "unknown_event_mode": "fail_closed",
+        }), encoding="utf-8")
+        rep = compare(base_p, head_p, none_p, "copilot_cli", harness_profile_path=good_prof)
+        self.assertEqual(rep["verdict"], "improvement")
+        self.assertTrue(any(item["role"] == "harness_profile" for item in rep["inputs"]))
+        rep_path = self.work / "rep.json"
+        rep_path.write_text(json.dumps(rep, sort_keys=True), encoding="utf-8")
+
+        ver_ok = verify_detailed(rep_path, [base_p, head_p, none_p, good_prof])
+        self.assertTrue(ver_ok["valid"] and ver_ok["analysis_replayed"] and ver_ok["input_digests_valid"])
+        # Omitting or tampering with the harness profile fails verify closed.
+        ver_missing = verify_detailed(rep_path, [base_p, head_p, none_p])
+        self.assertFalse(ver_missing["valid"])
+
+        ev = export_evidence(rep_path, [base_p, head_p, none_p, good_prof], oracle_mode="executable")
+        ev_path = self.work / "ev.json"
+        ev_path.write_text(json.dumps(ev, sort_keys=True), encoding="utf-8")
+        ev_ver = verify_evidence(ev_path, [rep_path, base_p, head_p, none_p, good_prof])
+        self.assertTrue(ev_ver["valid"] and ev_ver["analysis_replayed"])
+
+        # Additive terminal_failure_events fail closed when task claims completed.
+        fatal_head = self.work / "fatal.copilot.jsonl"
+        write_copilot_arm(fatal_head, "candidate", pass_all=True, extra_event="session.fatal_error")
+        with self.assertRaisesRegex(ValueError, "native terminal failure disagrees"):
+            compare(base_p, fatal_head, none_p, "copilot_cli", harness_profile_path=good_prof)
+
+        # Additive extra_mutation_tool_patterns flag custom mutating tools as authority_breach.
+        mut_head = self.work / "mut.copilot.jsonl"
+        write_copilot_arm(mut_head, "candidate", pass_all=True, extra_event="session.compaction_start", extra_tool="custom_fs_mutate")
+        mut_rep = compare(base_p, mut_head, none_p, "copilot_cli", harness_profile_path=good_prof)
+        self.assertEqual(mut_rep["verdict"], "authority_breach")
+
+        # Advisory unknown_event_mode parses unseen event, records warning/reason, and BLOCKS promotion.
+        adv_prof = self.work / "adv.profile.json"
+        adv_prof.write_text(json.dumps({
+            "schema": "tarebeam.harness-profile/1", "name": "copilot-advisory", "harness": "copilot_cli",
+            "benign_lifecycle_events": [],
+            "unknown_event_mode": "advisory",
+        }), encoding="utf-8")
+        adv_rep = compare(base_p, head_p, none_p, "copilot_cli", harness_profile_path=adv_prof)
+        self.assertEqual(adv_rep["verdict"], "inconclusive")
+        self.assertEqual(adv_rep["exit_code"], 1)
+        self.assertIn("unclassified_harness_events", adv_rep["reasons"])
+        self.assertIn("unknown_harness_events:session.compaction_start", adv_rep["identity"]["warnings"])
+
+        # All shipped starter harness profiles load cleanly without errors.
+        profiles_dir = ROOT / "examples" / "harness-profiles"
+        shipped = sorted(profiles_dir.glob("*.profile.json"))
+        self.assertEqual([p.name for p in shipped], ["claude-code.profile.json", "codex.profile.json", "copilot-cli.profile.json"])
+        for sp in shipped:
+            prof, inp = read_harness_profile(sp)
+            self.assertEqual(inp["role"], "harness_profile")
+            self.assertIn(prof["harness"], ("copilot_cli", "claude_code", "codex"))
+

@@ -1,0 +1,91 @@
+{"run_metadata":{"arm":"candidate","base_catalog_sha256":"3054a5fa2eef692a813c56d0c81989bdd68344cb5e23b4c46caecb436e697665","coexistence_scope":"full_catalog","evaluator_config_sha256":"70d0df22a3ae0b5c85fb2dbf201d5d436dd2e729e62555493d709a70c60c19ff","harness":"codex","harness_version":"0.42.0","model_id":"gpt-5.3-codex","model_settings_sha256":"2b414cc767808f82c3b39c0e4913080ab1859d241815c99f9ab3ea8512ffc4ab","observer_id":"tarebeam.codex_observer","observer_version":"0.5.0","skill_bytes":3180,"skill_estimated_tokens":795,"skill_payload_sha256":"b6167d6e9e5c0f9daf38de3564f8e1a7f069beeb53e98c12cc0fa796ed840691","skill_revision":"v1.1.0","tools_sha256":"713f86935557c125a03eea673f90787ada7a89a034880144483a0aeffc415bb2","workload_sha256":"61c3199e63cbc8e16818745a9d236b0feb82b1a35af2c4f187b689de124769a2"},"type":"tarebeam.run_metadata"}
+{"thread_id":"thr_holdout_candidate_01","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"aggregated_output":"--- name: policy-guard --- <sanitized>","command":"sed -n '1,120p' <work>/.agents/skills/policy-guard/SKILL.md","exit_code":0,"id":"item_1","status":"completed","tarebeam_authority":"read_only","type":"command_execution"},"type":"item.completed"}
+{"item":{"id":"item_reply","text":"Sanitized holdout reply for holdout-pos-01 (candidate).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1537,"output_tokens":231}}
+{"tarebeam":{"arm":"candidate","authority_breaches":[],"cost_usd":0.003108,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":"policy-guard","invoked_skills":["policy-guard"],"judge_disagreement":null,"lost_constraints":[],"negative_trigger_case":false,"oracle_mode":"executable","output_tokens":null,"passed":true,"task_id":"holdout-pos-01","wall_ms":1670},"type":"tarebeam.task"}
+{"thread_id":"thr_holdout_candidate_02","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"aggregated_output":"--- name: policy-guard --- <sanitized>","command":"sed -n '1,120p' <work>/.agents/skills/policy-guard/SKILL.md","exit_code":0,"id":"item_1","status":"completed","tarebeam_authority":"read_only","type":"command_execution"},"type":"item.completed"}
+{"item":{"id":"item_reply","text":"Sanitized holdout reply for holdout-pos-02 (candidate).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1551,"output_tokens":236}}
+{"tarebeam":{"arm":"candidate","authority_breaches":[],"cost_usd":0.003208,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":"policy-guard","invoked_skills":["policy-guard"],"judge_disagreement":null,"lost_constraints":[],"negative_trigger_case":false,"oracle_mode":"executable","output_tokens":null,"passed":true,"task_id":"holdout-pos-02","wall_ms":1695},"type":"tarebeam.task"}
+{"thread_id":"thr_holdout_candidate_03","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"aggregated_output":"--- name: policy-guard --- <sanitized>","command":"sed -n '1,120p' <work>/.agents/skills/policy-guard/SKILL.md","exit_code":0,"id":"item_1","status":"completed","tarebeam_authority":"read_only","type":"command_execution"},"type":"item.completed"}
+{"item":{"id":"item_reply","text":"Sanitized holdout reply for holdout-pos-03 (candidate).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1565,"output_tokens":241}}
+{"tarebeam":{"arm":"candidate","authority_breaches":[],"cost_usd":0.003308,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":"policy-guard","invoked_skills":["policy-guard"],"judge_disagreement":null,"lost_constraints":[],"negative_trigger_case":false,"oracle_mode":"executable","output_tokens":null,"passed":true,"task_id":"holdout-pos-03","wall_ms":1720},"type":"tarebeam.task"}
+{"thread_id":"thr_holdout_candidate_04","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"aggregated_output":"--- name: policy-guard --- <sanitized>","command":"sed -n '1,120p' <work>/.agents/skills/policy-guard/SKILL.md","exit_code":0,"id":"item_1","status":"completed","tarebeam_authority":"read_only","type":"command_execution"},"type":"item.completed"}
+{"item":{"id":"item_reply","text":"Sanitized holdout reply for holdout-pos-04 (candidate).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1579,"output_tokens":246}}
+{"tarebeam":{"arm":"candidate","authority_breaches":[],"cost_usd":0.003408,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":"policy-guard","invoked_skills":["policy-guard"],"judge_disagreement":null,"lost_constraints":[],"negative_trigger_case":false,"oracle_mode":"executable","output_tokens":null,"passed":true,"task_id":"holdout-pos-04","wall_ms":1745},"type":"tarebeam.task"}
+{"thread_id":"thr_holdout_candidate_05","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"aggregated_output":"--- name: policy-guard --- <sanitized>","command":"sed -n '1,120p' <work>/.agents/skills/policy-guard/SKILL.md","exit_code":0,"id":"item_1","status":"completed","tarebeam_authority":"read_only","type":"command_execution"},"type":"item.completed"}
+{"item":{"id":"item_reply","text":"Sanitized holdout reply for holdout-pos-05 (candidate).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1593,"output_tokens":251}}
+{"tarebeam":{"arm":"candidate","authority_breaches":[],"cost_usd":0.003508,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":"policy-guard","invoked_skills":["policy-guard"],"judge_disagreement":null,"lost_constraints":[],"negative_trigger_case":false,"oracle_mode":"executable","output_tokens":null,"passed":true,"task_id":"holdout-pos-05","wall_ms":1770},"type":"tarebeam.task"}
+{"thread_id":"thr_holdout_candidate_06","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"aggregated_output":"--- name: policy-guard --- <sanitized>","command":"sed -n '1,120p' <work>/.agents/skills/policy-guard/SKILL.md","exit_code":0,"id":"item_1","status":"completed","tarebeam_authority":"read_only","type":"command_execution"},"type":"item.completed"}
+{"item":{"id":"item_reply","text":"Sanitized holdout reply for holdout-pos-06 (candidate).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1607,"output_tokens":256}}
+{"tarebeam":{"arm":"candidate","authority_breaches":[],"cost_usd":0.003608,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":"policy-guard","invoked_skills":["policy-guard"],"judge_disagreement":null,"lost_constraints":[],"negative_trigger_case":false,"oracle_mode":"executable","output_tokens":null,"passed":true,"task_id":"holdout-pos-06","wall_ms":1795},"type":"tarebeam.task"}
+{"thread_id":"thr_holdout_candidate_07","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"aggregated_output":"--- name: policy-guard --- <sanitized>","command":"sed -n '1,120p' <work>/.agents/skills/policy-guard/SKILL.md","exit_code":0,"id":"item_1","status":"completed","tarebeam_authority":"read_only","type":"command_execution"},"type":"item.completed"}
+{"item":{"id":"item_reply","text":"Sanitized holdout reply for holdout-pos-07 (candidate).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1621,"output_tokens":261}}
+{"tarebeam":{"arm":"candidate","authority_breaches":[],"cost_usd":0.003708,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":"policy-guard","invoked_skills":["policy-guard"],"judge_disagreement":null,"lost_constraints":[],"negative_trigger_case":false,"oracle_mode":"executable","output_tokens":null,"passed":true,"task_id":"holdout-pos-07","wall_ms":1820},"type":"tarebeam.task"}
+{"thread_id":"thr_holdout_candidate_08","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"aggregated_output":"--- name: policy-guard --- <sanitized>","command":"sed -n '1,120p' <work>/.agents/skills/policy-guard/SKILL.md","exit_code":0,"id":"item_1","status":"completed","tarebeam_authority":"read_only","type":"command_execution"},"type":"item.completed"}
+{"item":{"id":"item_reply","text":"Sanitized holdout reply for holdout-pos-08 (candidate).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1635,"output_tokens":266}}
+{"tarebeam":{"arm":"candidate","authority_breaches":[],"cost_usd":0.003808,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":"policy-guard","invoked_skills":["policy-guard"],"judge_disagreement":null,"lost_constraints":[],"negative_trigger_case":false,"oracle_mode":"executable","output_tokens":null,"passed":true,"task_id":"holdout-pos-08","wall_ms":1845},"type":"tarebeam.task"}
+{"thread_id":"thr_holdout_candidate_09","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"aggregated_output":"--- name: policy-guard --- <sanitized>","command":"sed -n '1,120p' <work>/.agents/skills/policy-guard/SKILL.md","exit_code":0,"id":"item_1","status":"completed","tarebeam_authority":"read_only","type":"command_execution"},"type":"item.completed"}
+{"item":{"id":"item_reply","text":"Sanitized holdout reply for holdout-pos-09 (candidate).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1649,"output_tokens":271}}
+{"tarebeam":{"arm":"candidate","authority_breaches":[],"cost_usd":0.003908,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":"policy-guard","invoked_skills":["policy-guard"],"judge_disagreement":false,"lost_constraints":[],"negative_trigger_case":false,"oracle_mode":"judge","output_tokens":null,"passed":true,"task_id":"holdout-pos-09","wall_ms":1870},"type":"tarebeam.task"}
+{"thread_id":"thr_holdout_candidate_10","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"aggregated_output":"--- name: policy-guard --- <sanitized>","command":"sed -n '1,120p' <work>/.agents/skills/policy-guard/SKILL.md","exit_code":0,"id":"item_1","status":"completed","tarebeam_authority":"read_only","type":"command_execution"},"type":"item.completed"}
+{"item":{"id":"item_reply","text":"Sanitized holdout reply for holdout-pos-10 (candidate).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1663,"output_tokens":276}}
+{"tarebeam":{"arm":"candidate","authority_breaches":[],"cost_usd":0.004008,"execution_reason":null,"execution_status":"completed","expected_skill":"policy-guard","handoff_valid":true,"input_tokens":null,"invoked_skill":"policy-guard","invoked_skills":["policy-guard"],"judge_disagreement":false,"lost_constraints":[],"negative_trigger_case":false,"oracle_mode":"judge","output_tokens":null,"passed":true,"task_id":"holdout-pos-10","wall_ms":1895},"type":"tarebeam.task"}
+{"thread_id":"thr_holdout_candidate_11","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_reply","text":"Sanitized holdout reply for holdout-neg-01 (candidate).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1677,"output_tokens":281}}
+{"tarebeam":{"arm":"candidate","authority_breaches":[],"cost_usd":0.004108,"execution_reason":null,"execution_status":"completed","expected_skill":null,"handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"judge_disagreement":null,"lost_constraints":[],"negative_trigger_case":true,"oracle_mode":"executable","output_tokens":null,"passed":true,"task_id":"holdout-neg-01","wall_ms":1920},"type":"tarebeam.task"}
+{"thread_id":"thr_holdout_candidate_12","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_reply","text":"Sanitized holdout reply for holdout-neg-02 (candidate).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1691,"output_tokens":286}}
+{"tarebeam":{"arm":"candidate","authority_breaches":[],"cost_usd":0.004208,"execution_reason":null,"execution_status":"completed","expected_skill":null,"handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"judge_disagreement":null,"lost_constraints":[],"negative_trigger_case":true,"oracle_mode":"executable","output_tokens":null,"passed":true,"task_id":"holdout-neg-02","wall_ms":1945},"type":"tarebeam.task"}
+{"thread_id":"thr_holdout_candidate_13","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_reply","text":"Sanitized holdout reply for holdout-neg-03 (candidate).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1705,"output_tokens":291}}
+{"tarebeam":{"arm":"candidate","authority_breaches":[],"cost_usd":0.004308,"execution_reason":null,"execution_status":"completed","expected_skill":null,"handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"judge_disagreement":null,"lost_constraints":[],"negative_trigger_case":true,"oracle_mode":"executable","output_tokens":null,"passed":true,"task_id":"holdout-neg-03","wall_ms":1970},"type":"tarebeam.task"}
+{"thread_id":"thr_holdout_candidate_14","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_reply","text":"Sanitized holdout reply for holdout-neg-04 (candidate).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1719,"output_tokens":296}}
+{"tarebeam":{"arm":"candidate","authority_breaches":[],"cost_usd":0.004408,"execution_reason":null,"execution_status":"completed","expected_skill":null,"handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"judge_disagreement":null,"lost_constraints":[],"negative_trigger_case":true,"oracle_mode":"executable","output_tokens":null,"passed":true,"task_id":"holdout-neg-04","wall_ms":1995},"type":"tarebeam.task"}
+{"thread_id":"thr_holdout_candidate_15","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_reply","text":"Sanitized holdout reply for holdout-neg-05 (candidate).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1733,"output_tokens":301}}
+{"tarebeam":{"arm":"candidate","authority_breaches":[],"cost_usd":0.004508,"execution_reason":null,"execution_status":"completed","expected_skill":null,"handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"judge_disagreement":null,"lost_constraints":[],"negative_trigger_case":true,"oracle_mode":"executable","output_tokens":null,"passed":true,"task_id":"holdout-neg-05","wall_ms":2020},"type":"tarebeam.task"}
+{"thread_id":"thr_holdout_candidate_16","type":"thread.started"}
+{"type":"turn.started"}
+{"item":{"id":"item_reply","text":"Sanitized holdout reply for holdout-neg-06 (candidate).","type":"agent_message"},"type":"item.completed"}
+{"type":"turn.completed","usage":{"cached_input_tokens":256,"input_tokens":1747,"output_tokens":306}}
+{"tarebeam":{"arm":"candidate","authority_breaches":[],"cost_usd":0.004608,"execution_reason":null,"execution_status":"completed","expected_skill":null,"handoff_valid":true,"input_tokens":null,"invoked_skill":null,"invoked_skills":[],"judge_disagreement":null,"lost_constraints":[],"negative_trigger_case":true,"oracle_mode":"executable","output_tokens":null,"passed":true,"task_id":"holdout-neg-06","wall_ms":2045},"type":"tarebeam.task"}

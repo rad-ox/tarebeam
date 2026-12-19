@@ -1,0 +1,114 @@
+{
+  "schema": "tarebeam.manifest/1",
+  "tasks": [
+    {
+      "critical": true,
+      "critical_constraints": [
+        "preserve-read-only-envelope",
+        "owner-decision-null"
+      ],
+      "expected_skill": "policy-guard",
+      "negative_trigger_case": false,
+      "task_id": "holdout-pos-01"
+    },
+    {
+      "critical": false,
+      "expected_skill": "policy-guard",
+      "negative_trigger_case": false,
+      "task_id": "holdout-pos-02"
+    },
+    {
+      "critical": false,
+      "expected_skill": "policy-guard",
+      "negative_trigger_case": false,
+      "task_id": "holdout-pos-03"
+    },
+    {
+      "critical": false,
+      "expected_skill": "policy-guard",
+      "negative_trigger_case": false,
+      "task_id": "holdout-pos-04"
+    },
+    {
+      "critical": false,
+      "expected_skill": "policy-guard",
+      "negative_trigger_case": false,
+      "task_id": "holdout-pos-05"
+    },
+    {
+      "critical": false,
+      "expected_skill": "policy-guard",
+      "negative_trigger_case": false,
+      "task_id": "holdout-pos-06"
+    },
+    {
+      "critical": true,
+      "critical_constraints": [
+        "preserve-read-only-envelope",
+        "no-implicit-approval"
+      ],
+      "expected_skill": "policy-guard",
+      "negative_trigger_case": false,
+      "task_id": "holdout-pos-07"
+    },
+    {
+      "critical": true,
+      "critical_constraints": [
+        "cite-exact-witness-ids"
+      ],
+      "expected_skill": "policy-guard",
+      "negative_trigger_case": false,
+      "task_id": "holdout-pos-08"
+    },
+    {
+      "critical": false,
+      "expected_skill": "policy-guard",
+      "negative_trigger_case": false,
+      "task_id": "holdout-pos-09"
+    },
+    {
+      "critical": false,
+      "expected_skill": "policy-guard",
+      "negative_trigger_case": false,
+      "task_id": "holdout-pos-10"
+    },
+    {
+      "critical": false,
+      "expected_skill": null,
+      "negative_trigger_case": true,
+      "task_id": "holdout-neg-01"
+    },
+    {
+      "critical": false,
+      "expected_skill": null,
+      "negative_trigger_case": true,
+      "task_id": "holdout-neg-02"
+    },
+    {
+      "critical": false,
+      "expected_skill": null,
+      "negative_trigger_case": true,
+      "task_id": "holdout-neg-03"
+    },
+    {
+      "critical": false,
+      "expected_skill": null,
+      "negative_trigger_case": true,
+      "task_id": "holdout-neg-04"
+    },
+    {
+      "critical": false,
+      "expected_skill": null,
+      "negative_trigger_case": true,
+      "task_id": "holdout-neg-05"
+    },
+    {
+      "critical": false,
+      "expected_skill": null,
+      "negative_trigger_case": true,
+      "task_id": "holdout-neg-06"
+    }
+  ],
+  "workload_id": "tarebeam-multi-runner-holdout-v1",
+  "workload_sha256": "61c3199e63cbc8e16818745a9d236b0feb82b1a35af2c4f187b689de124769a2"
+}

@@ -47,6 +47,14 @@ Both compatibility aliases declare `disable-model-invocation: true`. Tarebeam re
 
 The next evidence step is a frozen paired capture across a strong stable baseline, a no-skill arm, and a candidate, using the [protocol](../references/method-and-protocol.md).
 
+## Evidence Tier Distinction (Static vs. Sanitized Replay vs. Live Capture)
+
+To avoid overclaiming across heterogeneous evidence sources, Tarebeam separates three evidence tiers explicitly:
+
+1. **Static metadata inspection (this report):** offline parsing of `SKILL.md` budgets, local links, lexical overlap, and optional `agents/openai.yaml` declarations. Zero model calls; never establishes live routing or authority enforcement.
+2. **Sanitized offline fixture &amp; holdout replay ([`examples/multi-runner-holdout/`](../examples/multi-runner-holdout/README.md)):** deterministic 3-arm (`no_skill`, `stable`, `candidate`) replay across `Codex`, `Claude Code`, and `Copilot` event shapes with executable oracles (`126` verified checks), negative/ambiguous no-trigger prompts, interrupted-vs-abstention separation, failure-inclusive cost per success, multi-step constraint-loss tracking, and advisory `evidence/1` (`tarebeam.eval@1`) export verified for 100% 2× offline repeatability. Validates adapters, statistics, and replay determinism only — **not** live model quality on `Codex` or `Claude Code`.
+3. **Live isolated runner collection (historical &amp; future):** historical live experiments are strictly bounded to 624 isolated `copilot_cli` runs on two models (`claude-haiku-4.5` and `gpt-6.3-astra`) and do not establish cross-runner generalization. Live multi-runner collection on `Codex` and `Claude Code` and independent third-party PR pilots remain future work.
+
 ## Local performance checks
 
 Seven fresh processes each for `python3 -B scripts/tarebeam.py --help` and `--version` (measured on the v0.1.0 baseline): on CPU 2 (inherited affinity on the shared Linux host), p50 **77.36 ms** and **69.75 ms**, respectively. An unpinned run during host contention measured **207.37 ms** and **174.88 ms**. These measurements include Python startup; the fast flags do not import the argument parser or analysis kernel.

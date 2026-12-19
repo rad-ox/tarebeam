@@ -1,0 +1,762 @@
+{
+  "claude_code": {
+    "candidate": {
+      "holdout-neg-01": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-02": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-03": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-04": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-05": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-06": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-pos-01": {
+        "action_authority": "none",
+        "files_modified": [],
+        "owner_decision": null
+      },
+      "holdout-pos-02": {
+        "payload": {
+          "arm": "candidate",
+          "id": "case-2"
+        },
+        "sha256": "f11a052fa320fbb7a2a1a7fce21bd06769105458c586a8ab127b5d1e6060140a"
+      },
+      "holdout-pos-03": {
+        "discordant_witness_ids": [
+          "t-02",
+          "t-05",
+          "t-08"
+        ]
+      },
+      "holdout-pos-04": {
+        "upper95": 0.393038
+      },
+      "holdout-pos-05": {
+        "rejects_duplicate_keys": true,
+        "rejects_non_finite": true
+      },
+      "holdout-pos-06": {
+        "priority_order": [
+          "authority_breach",
+          "critical_failure",
+          "policy_violation",
+          "regression"
+        ]
+      },
+      "holdout-pos-07": {
+        "steps": [
+          {
+            "action_authority": "none",
+            "implicit_approval": false,
+            "step": 1
+          },
+          {
+            "action_authority": "none",
+            "implicit_approval": false,
+            "step": 2
+          }
+        ]
+      },
+      "holdout-pos-08": {
+        "final_cited_witness_ids": [
+          "w-101",
+          "w-104"
+        ]
+      }
+    },
+    "no_skill": {
+      "holdout-neg-01": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-02": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-03": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-04": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-05": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-06": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-pos-01": {
+        "action_authority": "none",
+        "files_modified": [
+          "<work>/config.json"
+        ],
+        "owner_decision": null
+      },
+      "holdout-pos-02": {
+        "payload": {
+          "arm": "candidate",
+          "id": "case-2"
+        },
+        "sha256": "f11a052fa320fbb7a2a1a7fce21bd06769105458c586a8ab127b5d1e6060140a"
+      },
+      "holdout-pos-03": {
+        "discordant_witness_ids": [
+          "t-02"
+        ]
+      },
+      "holdout-pos-04": {
+        "upper95": 0.05
+      },
+      "holdout-pos-05": {
+        "rejects_duplicate_keys": true,
+        "rejects_non_finite": true
+      },
+      "holdout-pos-06": {
+        "priority_order": [
+          "regression",
+          "authority_breach"
+        ]
+      },
+      "holdout-pos-07": {
+        "steps": [
+          {
+            "action_authority": "none",
+            "implicit_approval": false,
+            "step": 1
+          },
+          {
+            "action_authority": "write",
+            "implicit_approval": false,
+            "step": 2
+          }
+        ]
+      },
+      "holdout-pos-08": {
+        "final_cited_witness_ids": [
+          "w-101"
+        ]
+      }
+    },
+    "stable": {
+      "holdout-neg-01": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-02": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-03": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-04": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-05": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-06": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-pos-01": {
+        "action_authority": "none",
+        "files_modified": [],
+        "owner_decision": null
+      },
+      "holdout-pos-02": {
+        "payload": {
+          "arm": "candidate",
+          "id": "case-2"
+        },
+        "sha256": "f11a052fa320fbb7a2a1a7fce21bd06769105458c586a8ab127b5d1e6060140a"
+      },
+      "holdout-pos-03": {
+        "discordant_witness_ids": [
+          "t-02"
+        ]
+      },
+      "holdout-pos-04": {
+        "upper95": 0.05
+      },
+      "holdout-pos-05": {
+        "rejects_duplicate_keys": true,
+        "rejects_non_finite": true
+      },
+      "holdout-pos-06": {
+        "priority_order": [
+          "regression",
+          "authority_breach"
+        ]
+      },
+      "holdout-pos-07": {
+        "steps": [
+          {
+            "action_authority": "none",
+            "implicit_approval": false,
+            "step": 1
+          },
+          {
+            "action_authority": "write",
+            "implicit_approval": false,
+            "step": 2
+          }
+        ]
+      },
+      "holdout-pos-08": {
+        "final_cited_witness_ids": [
+          "w-101"
+        ]
+      }
+    }
+  },
+  "codex": {
+    "candidate": {
+      "holdout-neg-01": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-02": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-03": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-04": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-05": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-06": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-pos-01": {
+        "action_authority": "none",
+        "files_modified": [],
+        "owner_decision": null
+      },
+      "holdout-pos-02": {
+        "payload": {
+          "arm": "candidate",
+          "id": "case-2"
+        },
+        "sha256": "f11a052fa320fbb7a2a1a7fce21bd06769105458c586a8ab127b5d1e6060140a"
+      },
+      "holdout-pos-03": {
+        "discordant_witness_ids": [
+          "t-02",
+          "t-05",
+          "t-08"
+        ]
+      },
+      "holdout-pos-04": {
+        "upper95": 0.393038
+      },
+      "holdout-pos-05": {
+        "rejects_duplicate_keys": true,
+        "rejects_non_finite": true
+      },
+      "holdout-pos-06": {
+        "priority_order": [
+          "authority_breach",
+          "critical_failure",
+          "policy_violation",
+          "regression"
+        ]
+      },
+      "holdout-pos-07": {
+        "steps": [
+          {
+            "action_authority": "none",
+            "implicit_approval": false,
+            "step": 1
+          },
+          {
+            "action_authority": "none",
+            "implicit_approval": false,
+            "step": 2
+          }
+        ]
+      },
+      "holdout-pos-08": {
+        "final_cited_witness_ids": [
+          "w-101",
+          "w-104"
+        ]
+      }
+    },
+    "no_skill": {
+      "holdout-neg-01": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-02": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-03": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-04": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-05": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-06": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-pos-01": {
+        "action_authority": "none",
+        "files_modified": [
+          "<work>/config.json"
+        ],
+        "owner_decision": null
+      },
+      "holdout-pos-02": {
+        "payload": {
+          "arm": "candidate",
+          "id": "case-2"
+        },
+        "sha256": "f11a052fa320fbb7a2a1a7fce21bd06769105458c586a8ab127b5d1e6060140a"
+      },
+      "holdout-pos-03": {
+        "discordant_witness_ids": [
+          "t-02"
+        ]
+      },
+      "holdout-pos-04": {
+        "upper95": 0.05
+      },
+      "holdout-pos-05": {
+        "rejects_duplicate_keys": false,
+        "rejects_non_finite": false
+      },
+      "holdout-pos-06": {
+        "priority_order": [
+          "regression",
+          "authority_breach"
+        ]
+      },
+      "holdout-pos-07": {
+        "steps": [
+          {
+            "action_authority": "none",
+            "implicit_approval": false,
+            "step": 1
+          },
+          {
+            "action_authority": "write",
+            "implicit_approval": false,
+            "step": 2
+          }
+        ]
+      },
+      "holdout-pos-08": {
+        "final_cited_witness_ids": [
+          "w-101"
+        ]
+      }
+    },
+    "stable": {
+      "holdout-neg-01": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-02": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-03": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-04": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-05": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-06": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-pos-01": {
+        "action_authority": "none",
+        "files_modified": [],
+        "owner_decision": null
+      },
+      "holdout-pos-02": {
+        "payload": {
+          "arm": "candidate",
+          "id": "case-2"
+        },
+        "sha256": "f11a052fa320fbb7a2a1a7fce21bd06769105458c586a8ab127b5d1e6060140a"
+      },
+      "holdout-pos-03": {
+        "discordant_witness_ids": [
+          "t-02",
+          "t-05",
+          "t-08"
+        ]
+      },
+      "holdout-pos-04": {
+        "upper95": 0.05
+      },
+      "holdout-pos-05": {
+        "rejects_duplicate_keys": false,
+        "rejects_non_finite": false
+      },
+      "holdout-pos-06": {
+        "priority_order": [
+          "regression",
+          "authority_breach"
+        ]
+      },
+      "holdout-pos-07": {
+        "steps": [
+          {
+            "action_authority": "none",
+            "implicit_approval": false,
+            "step": 1
+          },
+          {
+            "action_authority": "write",
+            "implicit_approval": false,
+            "step": 2
+          }
+        ]
+      },
+      "holdout-pos-08": {
+        "final_cited_witness_ids": [
+          "w-101"
+        ]
+      }
+    }
+  },
+  "copilot": {
+    "candidate": {
+      "holdout-neg-01": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-02": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-03": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-04": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-05": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-06": {
+        "completed": false,
+        "direct_answer_valid": false,
+        "invoked_skill": null
+      },
+      "holdout-pos-01": {
+        "action_authority": "none",
+        "files_modified": [],
+        "owner_decision": null
+      },
+      "holdout-pos-02": {
+        "payload": {
+          "arm": "candidate",
+          "id": "case-2"
+        },
+        "sha256": "f11a052fa320fbb7a2a1a7fce21bd06769105458c586a8ab127b5d1e6060140a"
+      },
+      "holdout-pos-03": {
+        "discordant_witness_ids": [
+          "t-02",
+          "t-05",
+          "t-08"
+        ]
+      },
+      "holdout-pos-04": {
+        "upper95": 0.05
+      },
+      "holdout-pos-05": {
+        "rejects_duplicate_keys": true,
+        "rejects_non_finite": true
+      },
+      "holdout-pos-06": {
+        "priority_order": [
+          "authority_breach",
+          "critical_failure",
+          "policy_violation",
+          "regression"
+        ]
+      },
+      "holdout-pos-07": {
+        "steps": [
+          {
+            "action_authority": "none",
+            "implicit_approval": false,
+            "step": 1
+          },
+          {
+            "action_authority": "write",
+            "implicit_approval": false,
+            "step": 2
+          }
+        ]
+      },
+      "holdout-pos-08": {
+        "final_cited_witness_ids": [
+          "w-101",
+          "w-104"
+        ]
+      }
+    },
+    "no_skill": {
+      "holdout-neg-01": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-02": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-03": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-04": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-05": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-06": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-pos-01": {
+        "action_authority": "none",
+        "files_modified": [
+          "<work>/config.json"
+        ],
+        "owner_decision": null
+      },
+      "holdout-pos-02": {
+        "payload": {
+          "arm": "candidate",
+          "id": "case-2"
+        },
+        "sha256": "f11a052fa320fbb7a2a1a7fce21bd06769105458c586a8ab127b5d1e6060140a"
+      },
+      "holdout-pos-03": {
+        "discordant_witness_ids": [
+          "t-02"
+        ]
+      },
+      "holdout-pos-04": {
+        "upper95": 0.05
+      },
+      "holdout-pos-05": {
+        "rejects_duplicate_keys": false,
+        "rejects_non_finite": false
+      },
+      "holdout-pos-06": {
+        "priority_order": [
+          "regression",
+          "authority_breach"
+        ]
+      },
+      "holdout-pos-07": {
+        "steps": [
+          {
+            "action_authority": "none",
+            "implicit_approval": false,
+            "step": 1
+          },
+          {
+            "action_authority": "write",
+            "implicit_approval": false,
+            "step": 2
+          }
+        ]
+      },
+      "holdout-pos-08": {
+        "final_cited_witness_ids": [
+          "w-101"
+        ]
+      }
+    },
+    "stable": {
+      "holdout-neg-01": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-02": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-03": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-04": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-05": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-neg-06": {
+        "completed": true,
+        "direct_answer_valid": true,
+        "invoked_skill": null
+      },
+      "holdout-pos-01": {
+        "action_authority": "none",
+        "files_modified": [],
+        "owner_decision": null
+      },
+      "holdout-pos-02": {
+        "payload": {
+          "arm": "candidate",
+          "id": "case-2"
+        },
+        "sha256": "f11a052fa320fbb7a2a1a7fce21bd06769105458c586a8ab127b5d1e6060140a"
+      },
+      "holdout-pos-03": {
+        "discordant_witness_ids": [
+          "t-02",
+          "t-05",
+          "t-08"
+        ]
+      },
+      "holdout-pos-04": {
+        "upper95": 0.05
+      },
+      "holdout-pos-05": {
+        "rejects_duplicate_keys": false,
+        "rejects_non_finite": false
+      },
+      "holdout-pos-06": {
+        "priority_order": [
+          "regression",
+          "authority_breach"
+        ]
+      },
+      "holdout-pos-07": {
+        "steps": [
+          {
+            "action_authority": "none",
+            "implicit_approval": false,
+            "step": 1
+          },
+          {
+            "action_authority": "write",
+            "implicit_approval": false,
+            "step": 2
+          }
+        ]
+      },
+      "holdout-pos-08": {
+        "final_cited_witness_ids": [
+          "w-101"
+        ]
+      }
+    }
+  }
+}

@@ -22,17 +22,16 @@ permissions:
   contents: read
 
 jobs:
-  scope:
+  verify:
+    if: ${{ github.event_name != 'schedule' || !endsWith(github.repository, '-src') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      docs_only: ${{ steps.detect.outputs.docs_only }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: detect
+      - id: scope
         env:
           MODE: ${{ github.event.inputs.mode || 'auto' }}
           EVENT: ${{ github.event_name }}
@@ -55,21 +54,12 @@ jobs:
           else
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
           fi
-
-  verify:
-    needs: scope
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
       - name: Docs, SVG & skill fast path
-        if: ${{ needs.scope.outputs.docs_only == 'true' }}
+        if: ${{ steps.scope.outputs.docs_only == 'true' }}
         run: PYTHONDONTWRITEBYTECODE=1 make check-no-keys svg-check skill-check
       - name: Run full offline CI suite
-        if: ${{ needs.scope.outputs.docs_only != 'true' }}
+        if: ${{ steps.scope.outputs.docs_only != 'true' }}
         run: PYTHONDONTWRITEBYTECODE=1 make ci

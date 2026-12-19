@@ -5,9 +5,9 @@ from pathlib import Path
 from statistics import mean, median
 
 from tarebeam_core import SCHEMAS, canonical, digest, seal, strict_json
-from tarebeam_traces import ARMS, COEXISTENCE_SCOPES, METRICS, Task, read_traces
+from tarebeam_traces import ARMS, COEXISTENCE_SCOPES, METRICS, Task, read_harness_profile, read_traces
 
-ENGINE_VERSION = "0.5.0"
+ENGINE_VERSION = "0.6.0"
 ALPHA_DENOMINATOR = 20
 FPR_LIMIT = 0.05
 DEFAULT_DRAG_WALL_MS_RATIO = 1.5
@@ -186,6 +186,11 @@ def _aggregate_task(trials):
             metrics[metric] = int(round(avg)) if metric.endswith("_tokens") else avg
         else:
             metrics[metric] = None
+    modes = {t.oracle_mode for t in trials if t.oracle_mode is not None}
+    agg_oracle_mode = next(iter(modes)) if len(modes) == 1 else ("mixed" if len(modes) > 1 else None)
+    disagreements = [t.judge_disagreement for t in trials if t.judge_disagreement is not None]
+    agg_disagreement = True if any(disagreements) else (False if disagreements else None)
+    agg_lost = tuple(sorted({c for t in trials for c in t.lost_constraints}))
     return Task(
         task_id=first.task_id,
         arm=first.arm,
@@ -201,6 +206,9 @@ def _aggregate_task(trials):
         trial_id=None,
         run_number=None,
         invoked_skills=chosen.invoked_skills,
+        oracle_mode=agg_oracle_mode,
+        judge_disagreement=agg_disagreement,
+        lost_constraints=agg_lost,
         **metrics,
     )
 
@@ -654,7 +662,7 @@ def check_identity(required_arms, sources, manifest, expected_coexistence_scope=
     }
 
 
-def _collect_inputs(base, head, no_skill, adapter, scope):
+def _collect_inputs(base, head, no_skill, adapter, scope, harness_profile=None):
     required_arms, _ = SCOPES[scope]
     sources = []
     if scope == "three_arm":
@@ -681,7 +689,7 @@ def _collect_inputs(base, head, no_skill, adapter, scope):
 
     tasks, meta_sources = {}, []
     for role, path, allowed in sources:
-        units, source = read_traces(path, adapter, role, allowed)
+        units, source = read_traces(path, adapter, role, allowed, harness_profile=harness_profile)
         if tasks.keys() & units.keys():
             raise ValueError("duplicate task/arm across input files")
         tasks.update(units)
@@ -690,14 +698,15 @@ def _collect_inputs(base, head, no_skill, adapter, scope):
     return _group_tasks(tasks), meta_sources
 
 
-def check_traces_preflight(paths, manifest_path=None, adapter="auto"):
+def check_traces_preflight(paths, manifest_path=None, adapter="auto", harness_profile_path=None):
     """Validate individual trace files and cross-file identity for `doctor --check-traces`."""
     manifest = None
     if manifest_path:
         manifest, _ = read_manifest(manifest_path)
+    harness_profile = read_harness_profile(harness_profile_path)[0] if harness_profile_path else None
     raw_tasks, sources = {}, []
     for index, path in enumerate(paths):
-        units, source = read_traces(path, adapter, f"trace-{index + 1}", set(ARMS))
+        units, source = read_traces(path, adapter, f"trace-{index + 1}", set(ARMS), harness_profile=harness_profile)
         if raw_tasks.keys() & units.keys():
             raise ValueError("duplicate task/arm across input files")
         raw_tasks.update(units)
@@ -822,7 +831,7 @@ def analyze(
     policy_path=None, min_negatives=1, require_verified_identity=False,
     drag_wall_ms_ratio=DEFAULT_DRAG_WALL_MS_RATIO,
     max_quality_drop_pp=None, min_cost_savings_ratio=None,
-    coexistence_scope=None, policy_name="cli",
+    coexistence_scope=None, policy_name="cli", harness_profile_path=None,
 ):
     policy_input = None
     if policy_path is not None:
@@ -854,7 +863,10 @@ def analyze(
         raise ValueError(f"unsupported coexistence_scope {coexistence_scope!r}")
     required_arms, primary_pair = SCOPES[scope]
     manifest, manifest_input = (read_manifest(manifest_path) if manifest_path else (None, None))
-    grouped_tasks, meta_sources = _collect_inputs(base, head, no_skill, adapter, scope)
+    harness_profile, harness_profile_input = (
+        read_harness_profile(harness_profile_path) if harness_profile_path else (None, None)
+    )
+    grouped_tasks, meta_sources = _collect_inputs(base, head, no_skill, adapter, scope, harness_profile=harness_profile)
 
     groups = {arm: {tid for source_arm, tid in grouped_tasks if source_arm == arm} for arm in required_arms}
     if manifest:
@@ -899,6 +911,11 @@ def analyze(
     arms_grouped = {arm: [grouped_tasks[arm, key] for key in ids] for arm in required_arms}
 
     identity = check_identity(required_arms, meta_sources, manifest, expected_coexistence_scope=coexistence_scope)
+    unknown_harness_events = sorted({ev for s in meta_sources for ev in s.get("unknown_events", ())})
+    if unknown_harness_events:
+        identity["warnings"] = sorted(
+            set(identity["warnings"]) | {"unknown_harness_events:" + ",".join(unknown_harness_events)}
+        )
     comparable = identity["status"] != "mismatch"
 
     breaches = [
@@ -1095,6 +1112,8 @@ def analyze(
         reasons.append("insufficient_negative_routing_cases")
     if require_verified_identity and identity["status"] != "verified":
         reasons.append("unverified_experiment_identity")
+    if unknown_harness_events:
+        reasons.append("unclassified_harness_events")
     if primary["incomplete_could_flip_gain"]:
         reasons.append("incomplete_coverage_primary_pair")
     if scope != "three_arm":
@@ -1117,6 +1136,7 @@ def analyze(
         scope == "three_arm"
         and planned_neg_cand >= min_negatives
         and (not require_verified_identity or identity["status"] == "verified")
+        and not unknown_harness_events
     )
     efficiency = _evaluate_efficiency(
         summaries, primary_pair, primary, comparable, hard_blocked, promotion_gates_ok,
@@ -1155,6 +1175,8 @@ def analyze(
         inputs.append(manifest_input)
     if policy_input:
         inputs.append(policy_input)
+    if harness_profile_input:
+        inputs.append(harness_profile_input)
 
     s_ident = identity["arms"].get("stable", {})
     c_ident = identity["arms"].get("candidate", {})

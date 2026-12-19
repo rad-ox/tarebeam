@@ -227,6 +227,11 @@ def routing_terms(phrases):
     return singles, pairs
 
 
+def _same_family(left, right):
+    """True when two skills share a hyphen-delimited root prefix (e.g. drift and drift-review)."""
+    return left.split("-", 1)[0] == right.split("-", 1)[0]
+
+
 def similarity(left, right):
     def jaccard(a, b):
         return len(a & b) / len(a | b) if a or b else 0.0
@@ -344,24 +349,34 @@ def analyze(paths, max_tokens, require_guard):
                        "model_invocation_disabled": disabled})
 
     skills.sort(key=lambda skill: skill["id"])
-    matrix, overlaps = {}, []
+    matrix, overlaps, scores = {}, [], {}
     for skill in skills:
         label = skill["id"]
-        row = {sibling["id"]: excluded_by(clauses[label], sibling["name"])
-               for sibling in skills if sibling["id"] != label}
-        matrix[label] = row
-        missing = [key for key, value in row.items() if not value]
-        if missing:
-            skill["issues"].append({"severity": "warning", "code": "missing_cross_exclusion",
-                                    "detail": ", ".join(missing)})
+        matrix[label] = {sibling["id"]: excluded_by(clauses[label], sibling["name"])
+                         for sibling in skills if sibling["id"] != label}
     for left, right in combinations(sorted(ids), 2):
         unigram, bigram, score = similarity(terms[left], terms[right])
+        scores[(left, right)] = scores[(right, left)] = score
         mutual = matrix[left][right] and matrix[right][left]
         both_disabled = {left, right} <= manual_only
         overlaps.append({"left": left, "right": right, "unigram_jaccard": unigram, "bigram_jaccard": bigram,
                          "score": score, "mutual_exclusion": mutual,
                          "both_model_invocation_disabled": both_disabled,
                          "unmitigated": score >= OVERLAP_THRESHOLD and not (mutual or both_disabled)})
+    # Require explicit cross-exclusions only for confusable neighbors (lexical overlap >= threshold
+    # or same hyphen-delimited family prefix) to avoid O(N^2) frontmatter prompt bloat.
+    for skill in skills:
+        label = skill["id"]
+        row = matrix[label]
+        missing = [
+            sib_id for sib_id, excluded in row.items()
+            if not excluded
+            and not ({label, sib_id} <= manual_only)
+            and (scores.get((label, sib_id), 0.0) >= OVERLAP_THRESHOLD or _same_family(label, sib_id))
+        ]
+        if missing:
+            skill["issues"].append({"severity": "warning", "code": "missing_cross_exclusion",
+                                    "detail": ", ".join(missing)})
     unmitigated = sum(row["unmitigated"] for row in overlaps)
     issues = [item["severity"] for skill in skills for item in skill["issues"]]
     errors, warnings = issues.count("error"), issues.count("warning") + unmitigated

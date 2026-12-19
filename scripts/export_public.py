@@ -20,8 +20,12 @@ FILES = (
     "docs/portfolio-baseline-report.md",
     "templates/workflows/tarebeam-skill-check.yml",
     "references/method-and-protocol.md", "schemas/tarebeam-compare.schema.json",
+    "schemas/tarebeam-evidence.schema.json",
     "schemas/tarebeam-inspect.schema.json", "schemas/tarebeam-matrix.schema.json",
-    "schemas/tarebeam-policy.schema.json",
+    "schemas/tarebeam-policy.schema.json", "schemas/tarebeam-harness-profile.schema.json",
+    "examples/harness-profiles/copilot-cli.profile.json",
+    "examples/harness-profiles/claude-code.profile.json",
+    "examples/harness-profiles/codex.profile.json",
     "examples/policies/smoke.policy.json", "examples/policies/standard.policy.json",
     "examples/policies/assurance.policy.json",
     "examples/paired-eval/README.md",
@@ -34,21 +38,42 @@ FILES = (
     "examples/codex-traces/no-skill.codex.jsonl",
     "examples/codex-traces/stable.codex.jsonl",
     "examples/codex-traces/candidate.codex.jsonl",
+    "examples/multi-runner-holdout/README.md",
+    "examples/multi-runner-holdout/holdout.policy.json",
+    "examples/multi-runner-holdout/manifest.json",
+    "examples/multi-runner-holdout/executable_artifacts.json",
+    "examples/multi-runner-holdout/oracles.py",
+    "examples/multi-runner-holdout/generate_holdout.py",
+    "examples/multi-runner-holdout/run_holdout.py",
+    "examples/multi-runner-holdout/run_live_capture.py",
+    "examples/multi-runner-holdout/codex/no-skill.codex.jsonl",
+    "examples/multi-runner-holdout/codex/stable.codex.jsonl",
+    "examples/multi-runner-holdout/codex/candidate.codex.jsonl",
+    "examples/multi-runner-holdout/claude-code/no-skill.claude.jsonl",
+    "examples/multi-runner-holdout/claude-code/stable.claude.jsonl",
+    "examples/multi-runner-holdout/claude-code/candidate.claude.jsonl",
+    "examples/multi-runner-holdout/copilot/no-skill.copilot.jsonl",
+    "examples/multi-runner-holdout/copilot/stable.copilot.jsonl",
+    "examples/multi-runner-holdout/copilot/candidate.copilot.jsonl",
     "examples/observers/codex_observer.py",
     "examples/observers/copilot_cli_observer.py",
     "examples/observers/copilot_cli_capture.py",
     "examples/importers/skill_eval_harness_importer.py",
     "scripts/tarebeam", "scripts/tarebeam.py", "scripts/tarebeam_core.py", "scripts/tarebeam_inspect.py",
-    "scripts/tarebeam_compare.py", "scripts/tarebeam_matrix.py", "scripts/tarebeam_traces.py", "scripts/tarebeam_demo.py",
+    "scripts/tarebeam_compare.py", "scripts/tarebeam_evidence.py", "scripts/tarebeam_matrix.py", "scripts/tarebeam_traces.py", "scripts/tarebeam_demo.py",
     "scripts/validate_skill.py", "scripts/export_public.py", "evals/test_tarebeam.py",
 )
 SKILL_FILES = (
     "SKILL.md", "LICENSE", "VERSION",
     "references/method-and-protocol.md",
     "schemas/tarebeam-compare.schema.json",
+    "schemas/tarebeam-evidence.schema.json",
     "schemas/tarebeam-inspect.schema.json",
     "schemas/tarebeam-matrix.schema.json",
-    "schemas/tarebeam-policy.schema.json",
+    "schemas/tarebeam-policy.schema.json", "schemas/tarebeam-harness-profile.schema.json",
+    "examples/harness-profiles/copilot-cli.profile.json",
+    "examples/harness-profiles/claude-code.profile.json",
+    "examples/harness-profiles/codex.profile.json",
     "examples/paired-eval/README.md",
     "examples/paired-eval/generate_fixtures.py",
     "examples/paired-eval/no-skill.codex.jsonl", "examples/paired-eval/stable.codex.jsonl",
@@ -56,7 +81,7 @@ SKILL_FILES = (
     "examples/paired-eval/improvement.codex.jsonl", "examples/paired-eval/regression.codex.jsonl",
     "examples/paired-eval/routing-failure.codex.jsonl", "examples/paired-eval/authority-breach.codex.jsonl",
     "scripts/tarebeam", "scripts/tarebeam.py", "scripts/tarebeam_core.py", "scripts/tarebeam_inspect.py",
-    "scripts/tarebeam_compare.py", "scripts/tarebeam_matrix.py", "scripts/tarebeam_traces.py",
+    "scripts/tarebeam_compare.py", "scripts/tarebeam_evidence.py", "scripts/tarebeam_matrix.py", "scripts/tarebeam_traces.py",
 )
 FORBIDDEN_SKILL_ENTRIES = {
     "Makefile", "install.sh", "action.yml",
@@ -67,6 +92,8 @@ KEY_PATTERNS = (
     re.compile(rb"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----"),
     re.compile(rb"\b(?:gh[pour]_[A-Za-z0-9]{30,}|ghs_[A-Za-z0-9.\-_]{36,}|github_pat_[A-Za-z0-9_]{40,}|AKIA[A-Z0-9]{16})\b"),
 )
+UNPINNED_REF_PATTERN = re.compile(r"<release-sha>|@main\b")
+FORBIDDEN_PUBLIC_TEXT = re.compile(rb"\bwalden\b", re.I)
 
 
 def check_svg(path):
@@ -100,6 +127,14 @@ def check_links(path, names):
         destination = (path.parent / unquote(target.path)).resolve()
         if not destination.is_relative_to(ROOT) or destination.relative_to(ROOT).as_posix() not in names:
             raise ValueError(f"{path.relative_to(ROOT)}: missing public link {target.path}")
+
+
+def check_action_pins(path):
+    text = path.read_text(encoding="utf-8")
+    match = UNPINNED_REF_PATTERN.search(text)
+    if match:
+        label = path.relative_to(ROOT) if path.resolve().is_relative_to(ROOT) else path.name
+        raise ValueError(f"{label}: unpinned action ref or placeholder {match.group(0)!r}")
 
 
 def check_action(path):
@@ -145,10 +180,15 @@ def check():
             raise ValueError(f"unsafe or missing public file: {name}")
         if any(pattern.search(path.read_bytes()) for pattern in KEY_PATTERNS):
             raise ValueError(f"possible credential in {name}")
+        if FORBIDDEN_PUBLIC_TEXT.search(path.read_bytes()):
+            raise ValueError(f"forbidden internal reference in {name}")
         if path.suffix == ".svg":
             check_svg(path)
         if path.suffix == ".md":
             check_links(path, expected)
+            check_action_pins(path)
+        if path.suffix in {".yml", ".yaml"}:
+            check_action_pins(path)
     check_action(ROOT / "action.yml")
     skill_set = set(SKILL_FILES)
     if not skill_set <= set(FILES):

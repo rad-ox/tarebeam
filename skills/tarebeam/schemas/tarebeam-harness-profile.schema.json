@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tarebeam external harness event profile (v1)",
+  "type": "object",
+  "required": ["schema", "name", "harness", "benign_lifecycle_events"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "tarebeam.harness-profile/1"},
+    "name": {"type": "string", "minLength": 1},
+    "harness": {"enum": ["copilot_cli", "claude_code", "codex"]},
+    "harness_version_range": {"type": "string", "minLength": 1},
+    "benign_lifecycle_events": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true
+    },
+    "terminal_failure_events": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true
+    },
+    "extra_mutation_tool_patterns": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true
+    },
+    "extra_shell_tool_patterns": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true
+    },
+    "unknown_event_mode": {
+      "enum": ["fail_closed", "advisory"]
+    }
+  }
+}

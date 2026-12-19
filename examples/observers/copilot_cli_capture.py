@@ -45,7 +45,10 @@ def extract_bundle(repo: Path, revision: str, paths: list[str], dest: Path, bund
     prefix = bundle_root.strip("/")
     prefix = f"{prefix}/" if prefix else ""
     for rel in paths:
-        raw = subprocess.check_output(["git", "-C", str(repo), "show", f"{revision}:{rel}"])
+        if revision == "WORKTREE":
+            raw = (repo / rel).read_bytes()
+        else:
+            raw = subprocess.check_output(["git", "-C", str(repo), "show", f"{revision}:{rel}"])
         stripped = rel[len(prefix):] if prefix and rel.startswith(prefix) else rel
         out = dest / stripped
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -133,6 +136,8 @@ def run_capture(
     workers: int = 6,
     timeout_s: int = 60,
     copilot_bin: str = "copilot",
+    inherit_auth: bool = False,
+    allow_all_tools: bool = False,
 ) -> dict:
     workload = json.loads(workload_path.read_text(encoding="utf-8"))
     tasks_list = workload["tasks"][:max_tasks] if max_tasks is not None else workload["tasks"]
@@ -149,11 +154,13 @@ def run_capture(
         broot = Path(btd)
         bundles: dict[str, Path | None] = {"no_skill": None}
         payload_digests: dict[str, str | None] = {"no_skill": None}
+        raw_bp = workload["bundle_paths"]
         for arm in ("stable", "candidate"):
             bdir = broot / arm
             bdir.mkdir()
+            arm_paths = raw_bp[arm] if isinstance(raw_bp, dict) else raw_bp
             payload_digests[arm] = extract_bundle(
-                target_repo, workload["revisions"][arm], workload["bundle_paths"], bdir,
+                target_repo, workload["revisions"][arm], arm_paths, bdir,
                 bundle_root=workload.get("bundle_root", ""),
             )
             bundles[arm] = bdir
@@ -208,6 +215,8 @@ def run_capture(
                 authorized_tools=auth_tools,
                 authorized_read_only_shell=task.get("authorized_read_only_shell"),
                 isolate_gh_cli=True,
+                inherit_auth=inherit_auth,
+                allow_all_tools=allow_all_tools,
                 timeout_s=timeout_s,
                 copilot_bin=copilot_bin,
             )
@@ -328,6 +337,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-tasks", type=int, help="Optional cap on number of tasks")
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--timeout", type=int, default=60)
+    parser.add_argument("--inherit-auth", action="store_true",
+                        help="symlink host ~/.copilot auth files into isolated COPILOT_HOME")
+    parser.add_argument("--allow-all-tools", action="store_true",
+                        help="enable COPILOT_ALLOW_ALL=true for non-interactive tool runs")
     args = parser.parse_args(argv)
     try:
         info = run_capture(
@@ -340,6 +353,8 @@ def main(argv: list[str] | None = None) -> int:
             max_tasks=args.max_tasks,
             workers=args.workers,
             timeout_s=args.timeout,
+            inherit_auth=args.inherit_auth,
+            allow_all_tools=args.allow_all_tools,
         )
         print(json.dumps(info, indent=2, sort_keys=True))
         return 0
