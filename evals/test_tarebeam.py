@@ -1460,11 +1460,14 @@ class EvidenceAndHoldoutTests(FixtureCase):
         self.assertTrue({"clarify_hard_guard_or_min_tier", "small_model_discovery_gap"} <= set(summary["matrix"]["diagnoses"]))
 
     def test_skill_md_sync_mentions_export_evidence_and_multi_runner_holdout_within_budget(self):
-        report = inspect([ROOT / "SKILL.md"], 1300, True)
+        skill_md = ROOT / "skills" / "tarebeam" / "SKILL.md"
+        if not skill_md.is_file():
+            skill_md = ROOT / "SKILL.md"
+        report = inspect([skill_md], 1300, True)
         skill = report["skills"][0]
         self.assertEqual(0, report["exit_code"])
         self.assertLessEqual(skill["estimated_tokens"]["budget"], 1300)
-        text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+        text = skill_md.read_text(encoding="utf-8")
         for token in (
             "owner_decision: null",
             'action_authority: "none"',
